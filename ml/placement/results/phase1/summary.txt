@@ -1,0 +1,38 @@
+CirCor Phase 1 go/no-go: placement from heart sounds
+============================================================
+Recordings used: 3158  (skipped 1: no tsv or <3 full beats)
+Patients: 942   Beats per recording (median): 16
+Per site: {'AV': 800, 'PV': 766, 'TV': 732, 'MV': 860}
+Split: 5-fold GroupKFold by patient. Chance = 0.50 (2-class), 0.25 (4-class).
+
+Median S2-minus-S1 loudness (dB) per site (positive = S2 louder):
+  AV: median +0.97 dB  (IQR -1.28 to +3.53)
+  PV: median +1.73 dB  (IQR -0.68 to +4.41)
+  TV: median -1.05 dB  (IQR -3.52 to +1.61)
+  MV: median -0.36 dB  (IQR -2.78 to +2.41)
+
+TOP (AV+PV) vs BOTTOM (TV+MV), balanced accuracy:
+  S2/S1 ratio alone (logistic)           0.604
+  all 8 features (logistic)              0.639
+  all 8 features (gradient boosting)     0.644
+  --> Top vs bottom: WEAK signal  (best 0.644)
+
+Confusion (gradient boosting), rows=true, cols=pred [apex, base]:
+  apex [1007, 585]
+  base [541, 1025]
+
+By murmur status (gradient boosting, top vs bottom):
+  Absent   n= 2388  bal.acc 0.651
+  Present  n=  614  bal.acc 0.619
+  Unknown  n=  156  bal.acc 0.622
+
+ALL 4 SITES (gradient boosting), balanced accuracy: 0.400
+  rows=true, cols=pred     AV    PV    TV    MV
+  AV                      316   182   130   172
+  PV                      217   292   136   121
+  TV                      124   156   269   183
+  MV                      164   106   196   394
+
+SESSION check (598 patients with all 4 sites), ranking by S2-S1:
+  AV+PV are exactly the top 2:          0.415  (chance 0.167)
+  mean(base) > mean(apex) S2-S1:        0.779  (chance 0.50)

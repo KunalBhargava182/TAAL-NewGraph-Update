@@ -1,0 +1,30 @@
+[project]
+name = "placement"
+version = "0.1.0"
+description = "TAAL heart placement consistency check: research and training code"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "scipy",
+    "pandas",
+    "matplotlib",
+    "scikit-learn",
+    "soundfile",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+# Phase 5/6: small CNN and ONNX export
+cnn = ["torch", "librosa", "onnx", "onnxruntime", "skl2onnx"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

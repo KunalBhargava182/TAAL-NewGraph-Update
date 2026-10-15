@@ -1,0 +1,14 @@
+# Paths are on Kunal's Windows PC. Override per machine as needed.
+circor_dir: C:/circor            # contains training_data/ and training_data.csv
+taal_dir: C:/taal_placement      # <personID>_<pointCode>_raw.wav (Phase 4)
+results_dir: results
+
+# Must match the app: PcgFeatureExtractor.TARGET_SR = 2000
+target_sr: 2000
+bandpass_hz: [25, 400]
+bandpass_order: 4
+
+# Recordings with fewer full S1-sys-S2-dia beats are dropped.
+min_beats: 3
+
+n_folds: 5
