@@ -51,5 +51,13 @@ is the main path.
 
 **Phase 2 (done):** package structure, preprocessing, features, dataset, tests.
 
-**Next:** Phase 3 `train_baseline.py`, then `predict.py`, `train_cnn.py` and
-`export_onnx.py` in later phases.
+**Phase 3 (done):** `python -m placement.train_baseline` writes
+`results/phase3/`. Single recording, base vs apex: 0.654 (gradient boosting),
+rising to 0.735 when it answers only the ~47% of recordings it is surest about.
+4 sites: 0.416. Features relative to the patient's own mean (`session.py`)
+lift single-recording base vs apex to 0.725, and order 78% of (base, apex)
+pairs correctly within a session. Murmur costs ~3 points. Adolescents score
+best (0.699), which is encouraging for adults.
+
+**Next:** Phase 4 `predict.py` on TAAL adult recordings, then `train_cnn.py`
+and `export_onnx.py` if needed.
