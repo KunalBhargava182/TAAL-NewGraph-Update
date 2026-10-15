@@ -62,20 +62,22 @@ def coverage_table(y, p_base, margins=(0.0, 0.1, 0.2, 0.3)):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="config.yaml")
+    ap.add_argument("--features", default="circor_features.csv", help="file in results_dir")
+    ap.add_argument("--out", default="phase3", help="subfolder of results_dir")
     args = ap.parse_args()
     cfg = load_config(args.config)
     k = cfg["n_folds"]
     res_dir = Path(cfg["results_dir"])
-    out_dir = res_dir / "phase3"
+    out_dir = res_dir / args.out
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    df = pd.read_csv(res_dir / "circor_features.csv", dtype={"patient": str})
+    df = pd.read_csv(res_dir / args.features, dtype={"patient": str})
     y_reg = (df.region == "base").astype(int).to_numpy()
     y_site = df.site.map({s: i for i, s in enumerate(SITES)}).to_numpy()
 
     L = []
     p = L.append
-    p("Phase 3 baseline: CirCor, 5-fold GroupKFold by patient")
+    p(f"Baseline: CirCor ({args.features}), 5-fold GroupKFold by patient")
     p("=" * 64)
     p(f"{len(df)} recordings, {df.patient.nunique()} patients")
     p("")

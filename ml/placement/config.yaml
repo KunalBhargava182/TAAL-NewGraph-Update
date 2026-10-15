@@ -2,6 +2,8 @@
 circor_dir: C:/circor            # contains training_data/ and training_data.csv
 taal_dir: C:/taal_placement      # <personID>_<pointCode>_raw.wav (Phase 4)
 results_dir: results
+# The app's segmenter, read-only (relative to ml/placement)
+segmenter_model: ../../taal-segmentation/src/main/assets/tcn_c200_cardiac_seg.onnx
 
 # Must match the app: PcgFeatureExtractor.TARGET_SR = 2000
 target_sr: 2000
@@ -12,3 +14,8 @@ bandpass_order: 4
 min_beats: 3
 
 n_folds: 5
+
+# predict.py: say "can't tell" when |P(base) - 0.5| < single_margin.
+# Flag a (base, apex) pair as swapped when P_apex - P_base > session_margin.
+single_margin: 0.2
+session_margin: 0.1

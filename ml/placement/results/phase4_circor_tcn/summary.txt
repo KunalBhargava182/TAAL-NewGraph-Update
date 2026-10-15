@@ -1,0 +1,46 @@
+Baseline: CirCor (circor_features_tcn.csv), 5-fold GroupKFold by patient
+================================================================
+3156 recordings, 942 patients
+
+MODEL A  base vs apex, single recording (chance 0.50)
+  logistic            bal.acc 0.657
+  gradient boosting   bal.acc 0.671
+  confusion rows=true [apex, base]: apex [1040, 551]  base [487, 1078]
+  by murmur:
+    Absent   n= 2387  bal.acc 0.683
+    Present  n=  613  bal.acc 0.636
+  by age group:
+    Infant     n=  268  bal.acc 0.593
+    Child      n= 2382  bal.acc 0.671
+    Adolescent n=  259  bal.acc 0.714
+  with "can't tell" (abstain when P(base) is near 0.5):
+    margin 0.0: answers 100.0% of recordings, bal.acc 0.671
+    margin 0.1: answers  75.2% of recordings, bal.acc 0.709
+    margin 0.2: answers  47.8% of recordings, bal.acc 0.759
+    margin 0.3: answers  23.7% of recordings, bal.acc 0.799
+
+MODEL B  all 4 sites, single recording (chance 0.25)
+  gradient boosting   bal.acc 0.432
+  confusion rows=true, cols=pred      AV    PV    TV    MV
+    AV                               354   173   112   160
+    PV                               198   317   144   107
+    TV                               129   149   289   164
+    MV                               180    94   178   408
+  left/right within base (AV vs PV):  bal.acc 0.630  (chance 0.50)
+  left/right within apex (TV vs MV):  bal.acc 0.669  (chance 0.50)
+
+SESSION  597 patients with all 4 sites (2402 recordings)
+  single recording, relative features (logistic)  bal.acc 0.734
+  same patients, Model A absolute features         bal.acc 0.677
+  whole-session checks:
+    scorer                    top-2 = AV+PV (chance 0.167)   base>apex pairs (chance 0.50)
+    S2/S1 rank only                  0.420                           0.724
+    Model A                          0.477                           0.771
+    Session model                    0.509                           0.794
+  session model by murmur (top-2 / pairs):
+    Absent   n= 464  0.541 / 0.817
+    Present  n= 120  0.400 / 0.708
+
+Notes: top-2 = AV+PV is the same as 'no base<->apex swap would look more
+likely than the true labelling'. base>apex pairs = share of the 4
+(base, apex) pairs a swap check would get right.

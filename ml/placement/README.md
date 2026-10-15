@@ -18,7 +18,9 @@ Edit `config.yaml` for local data paths (CirCor in `C:/circor` by default).
 | Command | What it does |
 |---|---|
 | `pytest` | Feature math, label mapping, patient-split tests |
-| `python -m placement.dataset` | Builds `results/circor_features.csv` (one row per recording) |
+| `python -m placement.dataset [--segmenter tcn]` | Builds `results/circor_features[_tcn].csv` (one row per recording) |
+| `python -m placement.train_baseline [--features F --out D]` | Patient-split models A, B and session check |
+| `python -m placement.predict <folder>` | Placement check on a folder of wav files |
 | `python scripts/circor_step1_check.py C:\circor results/phase1` | Phase 1 go/no-go analysis |
 
 ## Rules
@@ -59,5 +61,22 @@ lift single-recording base vs apex to 0.725, and order 78% of (base, apex)
 pairs correctly within a session. Murmur costs ~3 points. Adolescents score
 best (0.699), which is encouraging for adults.
 
-**Next:** Phase 4 `predict.py` on TAAL adult recordings, then `train_cnn.py`
-and `export_onnx.py` if needed.
+**Phase 4 (code ready, waiting for TAAL recordings):**
+- `segmenter.py` is a Python port of the app's TCN segmenter
+  (`PcgFeatureExtractor` + `CardiacSegmenter.constrainedDecode`) running the
+  shipped `tcn_c200_cardiac_seg.onnx` read-only (SHA-256 `e0cab786…`). It
+  changes nothing in `taal-segmentation*`. Frame accuracy against CirCor hand
+  labels: 0.890 on 198 recordings (model card: 0.915 on 8).
+- `python -m placement.dataset --segmenter tcn` builds
+  `results/circor_features_tcn.csv`. Patient-split results with TCN beats
+  (`results/phase4_circor_tcn/`): single recording 0.671, 0.759 at 48%
+  coverage; session model 0.734 per recording, 79.4% of base/apex pairs
+  ordered correctly. That is slightly better than with hand labels.
+- `python -m placement.predict C:/taal_placement` runs the full check
+  (TCN beats → features → Model A + session model, trained from the TCN
+  table) and writes `results/phase4/` (predictions.csv, sessions.csv,
+  summary.txt). Verified end to end on CirCor audio upsampled to 44.1 kHz:
+  the features match the 4 kHz originals exactly.
+
+**Next:** record 5–10 adults × 4 points, copy the `_raw.wav` files to
+`C:/taal_placement/<personID>_<pointCode>_raw.wav`, run `predict.py`.
