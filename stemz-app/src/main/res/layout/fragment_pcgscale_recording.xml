@@ -458,12 +458,46 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginBottom="2dp"
+        android:gravity="center"
+        android:minHeight="36dp"
         android:text="-- BPM"
         android:textColor="@color/text_secondary"
         android:textSize="12sp"
         app:layout_constraintBottom_toTopOf="@id/actionText"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
+
+    <!-- Pre-record "listen" toggle (live stethoscope sound only — no graph, no file kept).
+         Same row as the BPM text, right corner. Default OFF; the fragment forces it back OFF
+         on Record, pause/stop, disconnect, audio-focus loss and the auto-off timer. -->
+    <!-- Same look as the Basic/Hard filter buttons: outlined #128CB2; ON (checked) = filled
+         #128CB2 with white icon, OFF = transparent with #128CB2 icon. Checked state is driven
+         from the fragment (updateListenButton), not by the auto-toggle. -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/listenButton"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="52dp"
+        android:layout_height="36dp"
+        android:layout_marginEnd="16dp"
+        android:checkable="true"
+        android:contentDescription="Listen before recording"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:padding="0dp"
+        app:backgroundTint="@color/heart_filter_toggle_bg"
+        app:cornerRadius="10dp"
+        app:icon="@drawable/ic_speaker_muted"
+        app:iconGravity="textStart"
+        app:iconPadding="0dp"
+        app:iconSize="24dp"
+        app:iconTint="@color/heart_filter_toggle_text"
+        app:layout_constraintBottom_toBottomOf="@id/bpmText"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/bpmText"
+        app:strokeColor="#128CB2"
+        app:strokeWidth="1.5dp" />
 
     <TextView
         android:id="@+id/actionText"

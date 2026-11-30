@@ -135,6 +135,7 @@ Six independently-evolved implementations exist in this codebase (a monorepo-wid
 6. On stop → immediately navigates to `PcgScalePlayerFragment` with `filePath`=filtered, `rawFilePath`=raw.
 7. Save → `SaveRecordingFragment` renames both temp files into `filesDir/saved/{name}_filtered.wav` + `_raw.wav`. Discard → deletes both temp files.
 8. Default pre-amp for the PcgScale recorder: **10dB** (differs from `app`'s 5dB default and from stemz-app's own production `RecordingFragment`, also 5dB).
+9. **Pre-record "listen" preview (added 2026-12-01, UNTESTED ON DEVICE — compiles only).** Speaker toggle `listenButton` (MaterialButton styled like the Basic/Hard buttons: ON = filled #128CB2, OFF = outlined) on the BPM row, right corner (`fragment_pcgscale_recording.xml`). Tap → `startPreview()` in `PcgScaleRecordingFragment.kt`: a **separate** `TaalRecorder` (`previewRecorder`, scratch WAV `cacheDir/preview_listen_*.wav`, no filtered file) + its own blocking-write `AudioTrack`; no graph, no BPM, nothing kept. Uses the selected filter + pre-amp (slider live-adjusts it); filter buttons are locked while on. Forced OFF by `stopPreview()` (idempotent) on: toggle, Record press (mic released, real recording starts 250 ms later), `onPause`, `onDestroyView`/`onDestroy`, USB disconnect, audio-focus loss, and a hard **120 s** auto-off (`PREVIEW_MAX_SECONDS`). A `previewSession` counter ignores late callbacks from a stopped preview. `startRecording(isRetry)` retries once after 400 ms on `TaalNotAvailableForUseException` (mic still releasing) and now also releases the monitor `AudioTrack` on a failed start. Preview never touches `viewModel.uiState`. **Device-tested 2026-12-01 on SM-A066B with the TAAL attached** (listen→Record handoff, Home/screen-off/Library nav release the mic, 21 rapid toggles, live slider, 120 s auto-off at 120.1 s with no heating, no scratch files left, blank Custom field refused). SDK copies (`taal-stemz-core`/`taal-stemz-ui-kit`) intentionally NOT changed yet — to be ported after on-device testing.
 
 ---
 
@@ -294,6 +295,8 @@ Per explicit request, the separate second button was folded into the primary sha
 - Two large near-full-height spikes observed ~12-13s into a 14s (pre-bump) PcgScale recording — investigated, most likely a genuine "stethoscope thud" transient rather than a rendering bug, but **not conclusively closed** (see `docs/notes/PCGSCALE_WORK_REFERENCE.md` §5).
 - WhatsApp still transcodes shared `.wav` to AAC despite the anti-transcode MIME trick (§8.2) — a WhatsApp-side limitation, not a bug in this code.
 - Sharing the wav+pdf bundle (§9) uses `*/*` as the MIME type since there's no single correct type for a heterogeneous bundle (untested trade-off, documented in the original plan). **PNG dropped 2026-09-22** — the bundle is wav+pdf only now, so this is less of a concern than when it was wav+png+pdf.
+- **Custom filter state quirk (pre-existing, found 2026-12-01):** blank a Custom Low/High field, then close the Custom panel via its icon → `viewModel.currentFilter` stays `"CUSTOM"` (Basic is already visually checked, so the toggle listener never fires). Record then shows "Low Cut cannot be blank" and the listen button shows "Fix the Custom filter range first" with no panel visible. Restarting the screen/app or tapping Hard then Basic clears it. Not fixed (out of scope).
+- Listen-button toast stacks if tapped rapidly (cosmetic).
 
 ---
 
@@ -301,6 +304,7 @@ Per explicit request, the separate second button was folded into the primary sha
 
 | Date | Change | Notes |
 |---|---|---|
+| 2026-12-01 | Pre-record "listen" preview toggle added (§5 item 9) | Fragment + layout only; compiles, not yet device-tested; SDKs/guide not updated yet |
 | 2026-09-22 | Graph share merged into primary share button, PNG dropped (§9.7) | Per explicit request: single `shareButton` now does what the second `shareWithGraphButton` used to; that button retired (still in XML, never shown); bundle is wav+pdf only — `GraphShareExporter.writePng()` deleted, `ShareRequest.audioWithGraph()` signature shrunk to 2 files. `GraphShareFeature.ENABLED` kept as the rollback switch. Confirmed working on-device. |
 | 2026-09-08 | Initial `SUPERMASTER_STEMZ_APP.md` created | Full audit, written from a session that had just built §9 end to end |
 | 2026-09-07/08 | "Share with graph" feature added (§9) | New `ui/graphshare/` package, 2 rendering bugs found+fixed on device, grid visibility tuned twice per explicit feedback |
