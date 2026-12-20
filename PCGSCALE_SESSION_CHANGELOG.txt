@@ -1,0 +1,281 @@
+================================================================================
+PcgScale feature — full session change summary
+Repo: TaalDemoApp (com.musediagnostics.taal.app)
+Written: 2026-08-28, for handoff to another Claude session so both are on the
+same page about what exists, what changed, and why.
+================================================================================
+
+WHAT PCGSCALE IS
+-----------------
+A new, additive screen family (Recorder / Player / Review) for heart/lung
+recordings, built as a fork of the existing "Calibrated" screens. Two things
+make it different from every other graph screen in the app:
+
+1. Y-axis auto-scales so heart-sound maxima fill ~60% of the graph height,
+   computed from real audio (50ms RMS -> peak-per-5s-window -> running mean,
+   clamped + eased) instead of a fixed or naive-peak scale.
+2. The grid is time-true and un-zoomable by construction: 1 large box = 1
+   second, 1 small box = 0.2 seconds, always. Scale gestures are disabled AND
+   the visible X range is locked on both bounds, so "1 second = 1 large box"
+   can never be violated, at any scroll position, ever.
+
+It was delivered as an externally-authored "handoff bundle" (not compiled by
+its author) and integrated + iterated on directly in this session.
+
+================================================================================
+PART 1 — FILE INVENTORY
+================================================================================
+
+NEW FILES (did not exist before this feature; none are shared with any other
+screen family, so deleting the whole "pcgscale" package pair is safe/reversible):
+
+  app/src/main/java/com/musediagnostics/taal/app/ecg/pcgscale/
+    PcgTimeScale.kt              Fixed pixels-per-second time mapping + tick/label math (pure Kotlin, unit-tested).
+    PcgAmplitudeScale.kt         The 60%-fill RMS Y-axis scaler (pure Kotlin, unit-tested). See Part 3, change #3.
+    PcgScaleEcgPaperView.kt      Grid renderer: scrolling 1s/0.2s boxes + printed second labels.
+    PcgScaleWaveformView.kt      Paper+chart stack; owns the zoom-impossible range lock and grid<->chart scroll sync. See Part 3, change #7.
+
+  app/src/main/java/com/musediagnostics/taal/app/ui/pcgscale/
+    PcgScaleRecordingFragment.kt   The recorder screen.
+    PcgScaleRecordingViewModel.kt  Its ViewModel.
+    PcgScalePlayerFragment.kt      Player shown immediately after stopping a NEW recording (Save/Discard bar). See Part 3, changes #4, #6, #7, #8.
+    PcgScaleReviewFragment.kt      Player shown when opening an ALREADY-SAVED recording from the list (no Save/Discard — nothing left to save). Built entirely in this session; not part of any external bundle. See Part 3, change #6.
+
+  app/src/main/res/layout/
+    fragment_pcgscale_recording.xml
+    fragment_pcgscale_player.xml
+    fragment_pcgscale_review.xml   Fork of fragment_pcgscale_player.xml minus the Save/Discard bar.
+
+  app/src/test/java/com/musediagnostics/taal/app/ecg/pcgscale/
+    PcgTimeScaleTest.kt            12 plain-JVM tests.
+    PcgAmplitudeScaleTest.kt       12 plain-JVM tests.
+
+  Repo root (reference docs, not compiled):
+    INTEGRATION_NOTES.md           Authoritative bundle description (now at Rev 2 — see Part 4).
+    NAV_GRAPH_ADDITIONS.xml        The <fragment> blocks meant to be pasted into nav_graph.xml.
+    docs/notes/PCGSCALE_LOCAL_FIXES_LEDGER.md   Detailed before/after code + reasoning for the 4 fixes in Part 3 that a bundle overwrite reverted (see Part 4) — this file (PCGSCALE_SESSION_CHANGELOG.txt) is the broader summary; the ledger is the deep-dive on that one incident.
+
+EXISTING (production) FILES MODIFIED — every other file in the repo was left
+untouched; these are the only shared files this feature touches:
+
+  app/src/main/res/navigation/nav_graph.xml
+    - Added pcgScaleRecordingFragment, pcgScalePlayerFragment, pcgScaleReviewFragment
+      destinations and their actions (all additive, new IDs only).
+    - Added a taalapp://pcgscale deep link on pcgScaleRecordingFragment.
+    - Added a `popUpToDestination` reference argument to the existing shared
+      `saveRecordingFragment` destination (default unchanged: @id/recordingFragment).
+    - startDestination is currently `pcgScaleRecordingFragment` — a DELIBERATE
+      TEMP flip for on-device testing, done at explicit user request. Must be
+      reverted to `recordingFragment` before shipping (a comment in the file
+      says so).
+
+  app/src/main/AndroidManifest.xml
+    - MainActivity's existing taalapp:// intent-filter only matched
+      host="calibrated". Added a second <data> element for host="pcgscale" —
+      without this, taalapp://pcgscale would never have reached MainActivity
+      at all (Android intent-filter <data> matching is host-specific, not
+      scheme-wide). See Part 3, change #2.
+
+  app/src/main/java/com/musediagnostics/taal/app/ui/recording/SaveRecordingFragment.kt
+    - Generalized its hardcoded `popUpTo(R.id.recordingFragment)` to read the
+      new `popUpToDestination` nav argument instead (falls back to
+      R.id.recordingFragment, so production's behavior is byte-for-byte
+      unchanged). See Part 3, change #7.
+
+  app/src/main/java/com/musediagnostics/taal/app/ui/library/SavedRecordingsFragment.kt
+    - `onPlay` now navigates to the new `pcgScaleReviewFragment` destination
+      instead of production's `action_savedRecordings_to_player`, so opening
+      any saved recording shows the PcgScale-style grid/scale instead of the
+      older production player. See Part 3, change #6.
+
+================================================================================
+PART 2 — HOW THE FEATURE IS REACHED (current wiring)
+================================================================================
+
+  App launch (or `adb shell am start -a android.intent.action.VIEW
+  -d "taalapp://pcgscale" com.musediagnostics.taal`)
+        |
+        v
+  PcgScaleRecordingFragment  ("PCG Scale Recorder")
+        |
+        | Stop recording                    | folder icon
+        v                                    v
+  PcgScalePlayerFragment          SavedRecordingsFragment (shared, app-wide list)
+  (isNewRecording=true)                      |
+        |                                    | tap a saved recording
+        | Save                               v
+        v                          PcgScaleReviewFragment
+  SaveRecordingFragment (shared)   ("PCG Scale Review" — no Save/Discard)
+  renames temp WAVs into
+  filesDir/saved/, then ->
+  SavedRecordingsFragment
+
+  (EqualizerFragment and AddPatientFragment are also reachable from the
+  player/review screens — both are existing, unmodified, app-wide screens.)
+
+================================================================================
+PART 3 — CHRONOLOGICAL CHANGE LOG (what changed, and why it's better)
+================================================================================
+
+1. INITIAL INTEGRATION
+   Copied the 10 bundle files above into their repo-relative paths, pasted
+   the 2 <fragment> blocks from NAV_GRAPH_ADDITIONS.xml into nav_graph.xml
+   additively. Result: builds clean, but see #2 and #3.
+
+2. FIX: taalapp://pcgscale deep link didn't actually work
+   File: AndroidManifest.xml
+   The bundle's own notes claimed "no manifest change needed" — wrong.
+   MainActivity's intent-filter <data> was scoped to host="calibrated" only;
+   Android matches <data> by host, not by scheme alone, so a URI with a
+   different host is never routed to the activity. Added a second <data
+   android:scheme="taalapp" android:host="pcgscale" /> line. Now the deep
+   link actually resolves.
+
+3. FIX: RMS Y-axis could still be skewed 2.5x by a thud in the first ~10s
+   File: PcgAmplitudeScale.kt
+   The axis scale is "mean of each closed 5s window's peak hop-RMS". The
+   original algorithm took a window's peak as the outright MAX hop RMS. A
+   single-hop transient (a stethoscope thud) landing in the very FIRST
+   window has no prior window to average it down against — with only 1-2
+   windows closed, the class's own "averaged against every normal window"
+   promise doesn't hold yet. Measured: spiked=0.151 vs clean=0.059, a 2.56x
+   overshoot — failed the bundle's own unit test
+   (`one single-sample spike cannot peg the scale`).
+   FIX: a window's peak is now its 3RD-LARGEST hop RMS, not the max. A real
+   heart-sound window has many loud hops (S1/S2 recur every beat, ~5-8x per
+   5s window), so the 3rd-largest is still a genuine beat maximum. A one-off
+   transient only elevates 1-2 hops and can never reach 3rd place — even on
+   a history-free first window. Added `OUTLIER_REJECTION_K = 3` constant and
+   replaced the single running-max field with a small top-K tracker
+   (`topHopRms: ArrayList<Float>`, capped at K, its min = the running
+   Kth-largest). Full before/after code in the ledger.
+
+4. Trace line width halved (explicit user request: "50% of current")
+   Files: PcgScaleRecordingFragment.kt (2.0dp -> 1.0dp),
+          PcgScalePlayerFragment.kt (3.0dp -> 1.5dp)
+   Purely cosmetic; the two screens had different starting values so each
+   was halved independently.
+
+5. nav_graph.xml startDestination temporarily flipped to
+   pcgScaleRecordingFragment, at explicit user request, so the app launches
+   straight into the new screen for easy on-device testing. Marked with a
+   TEMP comment; must be reverted before shipping.
+
+6. NEW SCREEN: "Review" (opening an already-saved recording)
+   Files added: PcgScaleReviewFragment.kt, fragment_pcgscale_review.xml
+   File modified: SavedRecordingsFragment.kt (onPlay routing)
+   nav_graph.xml: added pcgScaleReviewFragment destination +
+   action_savedRecordings_to_pcgScaleReview action.
+   User asked that opening a saved recording look and work like the
+   PcgScale player. Rather than reuse PcgScalePlayerFragment with its
+   isNewRecording=false branch, built a dedicated fork (no Save/Discard bar,
+   no rawFilePath, no PlayerSaveDiscardDialog — there's nothing to save,
+   it's already saved) matching the repo's established convention of
+   forking a whole new screen per iteration (Calibrated -> FullTimeOn ->
+   PcgScale). SavedRecordingsFragment (the single shared entry point for
+   "open any saved recording") was repointed here instead of production's
+   PlayerFragment — the one deliberate exception to "never edit existing
+   files" in this whole feature, because there was no other way to make
+   "review looks like PcgScale" true for files opened from that list.
+
+7. FIX: Saving a NEW PcgScale recording never showed up in Saved Recordings
+   Files: PcgScalePlayerFragment.kt, nav_graph.xml, SaveRecordingFragment.kt
+   The bundle's Save button always navigated straight to AddPatientFragment.
+   Only SaveRecordingFragment actually renames the recorder's temp
+   `_filtered.wav`/`_raw.wav` into filesDir/saved/ — the directory
+   SavedRecordingsFragment lists. Without going through it, a "saved"
+   PcgScale recording never actually landed anywhere SavedRecordingsFragment
+   could see.
+   FIX: Save button now branches like production PlayerFragment.kt: a new
+   recording navigates to SaveRecordingFragment first (via a new
+   action_pcgScalePlayer_to_saveRecording nav action), an existing recording
+   (unreachable in practice now that #6 exists) goes to the save/discard
+   dialog -> Add Patient, unchanged.
+   A related sub-bug: SaveRecordingFragment.navigateAfterSave() had a
+   hardcoded `popUpTo(R.id.recordingFragment)` — meaningless on the PcgScale
+   back stack (that destination isn't on it, so the pop silently no-opped),
+   leaving the recorder/player/save screens all still stacked under
+   SavedRecordingsFragment. FIXED by generalizing: saveRecordingFragment
+   gained a `popUpToDestination` reference nav argument (default unchanged:
+   recordingFragment), SaveRecordingFragment.kt reads it instead of the
+   hardcoded ID, and PcgScalePlayerFragment passes
+   R.id.pcgScaleRecordingFragment when it navigates there.
+   *** STATUS: this fix (#7) is CURRENTLY REVERTED — see Part 4. ***
+
+8. FIX: grid background scrolled endlessly past the recording's real end
+   File: PcgScaleWaveformView.kt (+ its 2 call sites in
+   PcgScalePlayerFragment.kt / PcgScaleReviewFragment.kt)
+   PcgScaleEcgPaperView.scrollOffsetSeconds only floored at 0 — nothing
+   capped it at the recording's actual end. Once the chart's own trace
+   correctly stopped scrolling (bounded by its real data), the grid
+   background kept mirroring chart.lowestVisibleX with no independent
+   notion of "end of recording," so it could keep being dragged (or
+   visibly animate mid-fling) past where the trace had already stopped.
+   User confirmed this bug, then confirmed the fix on-device.
+   FIX: added `totalDurationSeconds: Float = -1f` to PcgScaleWaveformView,
+   set by the player/review fragment once the file's real length is known
+   (`renderWaveformEntries`), and clamped `syncGridToChart()`'s mirrored
+   offset to `(totalDurationSeconds - visibleWindowSeconds).coerceAtLeast(0f)`.
+
+================================================================================
+PART 4 — THE update1 OVERWRITE INCIDENT (important context)
+================================================================================
+
+On 2026-08-28, a follow-up bundle (" PcgScale_Handoff_update1", note the
+leading space in the actual folder name) was placed by OVERWRITING the same
+11 files with an externally-authored "Rev 2":
+
+  - REAL FIX: the recorder now adopts the sample rate onProgressUpdate
+    actually reports (`onSampleRateReported`) instead of hardcoding 44100.
+    Samsung USB-audio commonly runs 48000Hz; the old hardcode made every
+    live "1 second" box actually span ~1.09s of real time on those devices
+    only (the player was never affected — it parses the real rate from the
+    WAV header).
+  - DIAGNOSTIC: on-screen caption now shows live sr / peakRMS / a
+    "MIN-CLAMPED" marker when the measured signal is too quiet to reach
+    60% fill (distinguishes "wrong sample rate" from "quiet input" at a
+    glance on-device).
+  - 2 new PcgAmplitudeScaleTest cases for the above (10 -> 12).
+
+This Rev 2 was authored blind against the original 2026-08-25 snapshot —
+it has NO knowledge of changes #2-#8 above, which were all made in this
+session AFTER that snapshot. Overwriting silently reverted changes #3, #4,
+#7, and #8 (change #2 and #6 were untouched — different files, not in
+update1's list — but #6's PcgScaleReviewFragment.kt broke anyway, because
+it called a property (`totalDurationSeconds`) that #8's overwrite removed
+from PcgScaleWaveformView.kt; that line was temporarily stripped to restore
+a compiling build).
+
+DECISION (explicit, this session): keep update1's files as shipped rather
+than immediately reconciling. Change #3, #8, and #4 were RE-APPLIED on top
+of update1 the same day (full before/after code for each is in
+docs/notes/PCGSCALE_LOCAL_FIXES_LEDGER.md). Change #7 (Save button routing
+through SaveRecordingFragment) was DELIBERATELY LEFT REVERTED, at explicit
+user instruction — the ledger has the exact code to re-apply it if/when
+wanted.
+
+================================================================================
+PART 5 — CURRENT STATUS
+================================================================================
+
+  Applied and active:        #1, #2, #3, #4, #5, #6, #8, and Rev 2 (real
+                              sample rate + diagnostics caption)
+  Deliberately still reverted: #7 (PcgScale Save button -> AddPatientFragment
+                              only; new recordings do NOT get renamed into
+                              filesDir/saved/, so they will NOT appear in
+                              SavedRecordingsFragment until #7 is re-applied)
+
+  Build:  ./gradlew :app:assembleDebug        -> SUCCESS
+  Tests:  ./gradlew :app:testDebugUnitTest    -> 77/77 PASS
+          (53 pre-existing + 12 PcgTimeScaleTest + 12 PcgAmplitudeScaleTest)
+
+  Still open / not done in this session:
+    - startDestination is temp-flipped to pcgScaleRecordingFragment; must
+      be reverted to recordingFragment before shipping.
+    - Full on-device verification checklist (thud-doesn't-peg-scale timing,
+      1-large-box=1s on BOTH a OnePlus and the study Samsung, zoom-really-
+      impossible, MIN-CLAMPED behavior on a quiet device) has not been
+      re-run since the update1 reconciliation — recommend re-running it.
+    - Fix #7 (Save routing) is a known, intentional gap — recordings saved
+      via the PcgScale recorder will not show up in Saved Recordings until
+      it's re-applied.
