@@ -3,12 +3,12 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/nav_graph"
-    app:startDestination="@id/recordingFragment">
-    <!-- Flipped to production recordingFragment (2026-09-16) for a one-off test of the
-         production recorder/player/save flow, per explicit request. PcgScale remains fully
-         functional and reachable via the taalapp://pcgscale deep link; flip this attribute
-         back to @id/pcgScaleRecordingFragment to resume PcgScale-family development/testing
-         (see git history for that value/comment). -->
+    app:startDestination="@id/pcgScaleRecordingFragment">
+    <!-- PcgScale is the cold-launch screen again (2026-12-21, per explicit request): the
+         auto-scaled, no-zoom recorder with Heart/Lungs/Bowel/Pregnancy/Custom filters.
+         The Production flow (recordingFragment) is still in the graph but has no deep link,
+         so it is unreachable while this is the startDestination. To switch back, set this
+         attribute to @id/recordingFragment. -->
 
     <!-- Splash Screen -->
     <fragment
