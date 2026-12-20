@@ -75,7 +75,7 @@ class PcgScalePlayerFragment : Fragment() {
 
         // Same smoothing/stroke as the Calibrated player.
         private const val FOLLOW_SMOOTHING = 0.15f
-        private const val TRACE_LINE_WIDTH_DP = 3.0f
+        private const val TRACE_LINE_WIDTH_DP = 1.5f
     }
 
     override fun onCreateView(
@@ -291,6 +291,7 @@ class PcgScalePlayerFragment : Fragment() {
 
     private fun renderWaveformEntries(entries: ArrayList<Entry>, durationSecs: Int) {
         binding.timerText.text = String.format("%02d:%02d", durationSecs / 60, durationSecs % 60)
+        binding.pcgScaleWaveformView.totalDurationSeconds = durationSecs.toFloat()
         val dataSet = LineDataSet(entries, "Waveform").apply {
             color = Color.parseColor("#2D7DD2")
             setDrawCircles(false)

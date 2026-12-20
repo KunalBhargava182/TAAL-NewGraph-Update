@@ -120,7 +120,7 @@ class PcgScaleRecordingFragment : Fragment() {
         private const val COMPENSATE_PREAMP_IN_DISPLAY = true
 
         // Same as the Calibrated fork.
-        private const val TRACE_LINE_WIDTH_DP = 2.0f
+        private const val TRACE_LINE_WIDTH_DP = 1.0f
     }
 
     private val permissionLauncher = registerForActivityResult(

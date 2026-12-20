@@ -9,25 +9,31 @@ same files with an externally-authored "Rev 2" (sample-rate adoption + on-screen
 caption) that was written blind against the original 2026-08-25 snapshot — it has no knowledge
 of the four fixes below, so overwriting silently reverted all of them.
 
-**Decision made 2026-08-28:** keep the `update1` bundle files exactly as shipped (don't
-re-apply these fixes now). This file documents each fix in enough detail to re-apply it later
-without re-deriving it — code, exact location, and the reasoning/bug it addresses.
+**Decision made 2026-08-28 (initial):** keep the `update1` bundle files exactly as shipped
+(don't re-apply these fixes yet). This file was written to document each fix in enough detail
+to re-apply it later without re-deriving it — code, exact location, and the reasoning/bug it
+addresses.
 
-One compile-breaking knock-on effect was fixed as a minimum viable repair (see **Fix 4**,
-which also explains the one change made to `PcgScaleReviewFragment.kt` — a file `update1`
-never touched but which broke anyway because it depended on something `update1` reverted).
+One compile-breaking knock-on effect was fixed as a minimum viable repair at that point (see
+**Fix 3**, which also explains the one change briefly made to `PcgScaleReviewFragment.kt` — a
+file `update1` never touched but which broke anyway because it depended on something `update1`
+reverted).
 
-**Current repo state after this note was written:** `./gradlew :app:assembleDebug` succeeds.
-`./gradlew :app:testDebugUnitTest` has exactly **one known, expected failure**:
-`PcgAmplitudeScaleTest > one single-sample spike cannot peg the scale - RMS dilutes it` — this
-is Fix 1 below being absent, not a new bug.
+**Update, same day:** Fixes 1, 3, and 4 were re-applied on top of the `update1` files (Fix 2
+was deliberately left out — still reverted, exactly as documented below). Each fix's own
+section below is marked with its current status.
+
+**Current repo state:** `./gradlew :app:assembleDebug` succeeds. `./gradlew :app:testDebugUnitTest`
+is fully green — **77/77**, including the previously-failing
+`PcgAmplitudeScaleTest > one single-sample spike cannot peg the scale - RMS dilutes it` (Fix 1
+restored it).
 
 ---
 
 ## Fix 1 — RMS outlier rejection (thud in the first ~10s can still skew the axis)
 
 **File:** `app/src/main/java/com/musediagnostics/taal/app/ecg/pcgscale/PcgAmplitudeScale.kt`
-**Status:** reverted by `update1`. The shipped file uses the original raw-max-per-window logic.
+**Status:** re-applied 2026-08-28 (same day, after initially being left reverted).
 
 ### The bug
 
@@ -129,7 +135,8 @@ cleanly on top without touching those two methods.
 ## Fix 2 — PcgScale player's Save button must go through SaveRecordingFragment
 
 **File:** `app/src/main/java/com/musediagnostics/taal/app/ui/pcgscale/PcgScalePlayerFragment.kt`
-**Status:** reverted by `update1`. The shipped file always routes Save → Add Patient.
+**Status:** still reverted — deliberately left out of the 2026-08-28 re-apply. The shipped
+file still always routes Save → Add Patient.
 **Dependency (still intact, not reverted):** `nav_graph.xml` already has
 `action_pcgScalePlayer_to_saveRecording → saveRecordingFragment` — only the Kotlin call site
 needs restoring.
@@ -200,9 +207,11 @@ binding.saveButton.setOnClickListener {
 
 **Files:**
 `app/src/main/java/com/musediagnostics/taal/app/ecg/pcgscale/PcgScaleWaveformView.kt` (source
-of the fix, reverted by `update1`) and its two call sites in `PcgScalePlayerFragment.kt`
-(reverted by `update1`) and `PcgScaleReviewFragment.kt` (not touched by `update1`, but broke
-anyway — see note at the end).
+of the fix) and its two call sites in `PcgScalePlayerFragment.kt` and
+`PcgScaleReviewFragment.kt`.
+
+**Status:** re-applied 2026-08-28 (same day, after initially being left reverted — see the note
+at the end of this section for what happened to `PcgScaleReviewFragment.kt` in between).
 
 ### The bug
 
@@ -265,16 +274,16 @@ private fun renderWaveformEntries(entries: ArrayList<Entry>, durationSecs: Int) 
         ...
 ```
 
-### Note on `PcgScaleReviewFragment.kt`
+### Note on `PcgScaleReviewFragment.kt` (historical — already resolved)
 
 This file was never part of any handoff bundle (built directly in this session, after the
 original bundle) and `update1` never touched it — but it broke anyway: it called
 `binding.pcgScaleWaveformView.totalDurationSeconds = ...`, and once `update1` overwrote
 `PcgScaleWaveformView.kt` back to the version without that property, the app stopped
-compiling. To restore a green build while keeping `update1`'s files as shipped, the
-`totalDurationSeconds` line was **removed** from `PcgScaleReviewFragment.renderWaveformEntries`
-(2026-08-28). Re-applying this fix means adding the property back to `PcgScaleWaveformView.kt`
-*and* restoring that line in `PcgScaleReviewFragment.kt`.
+compiling. As a minimum viable repair at the time, the `totalDurationSeconds` line was
+temporarily **removed** from `PcgScaleReviewFragment.renderWaveformEntries`. When this fix was
+re-applied (same day), that line was restored along with the rest of the fix — the file is
+back to matching the "AFTER" code shown above.
 
 ---
 
@@ -283,7 +292,7 @@ compiling. To restore a green build while keeping `update1`'s files as shipped, 
 **Files:**
 `app/src/main/java/com/musediagnostics/taal/app/ui/pcgscale/PcgScaleRecordingFragment.kt` and
 `app/src/main/java/com/musediagnostics/taal/app/ui/pcgscale/PcgScalePlayerFragment.kt`.
-**Status:** reverted by `update1` in both files.
+**Status:** re-applied 2026-08-28 (same day, after initially being left reverted).
 
 ### The fix
 

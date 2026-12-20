@@ -14,9 +14,13 @@ import kotlin.math.sqrt
  *     values — a single-sample click or electrical spike is diluted by the ~2200 samples
  *     around it and cannot set the scale (the exact failure of the old warmup max(abs) lock,
  *     where one stethoscope contact thud pegged the axis for the whole session).
- *  2. Peak-of-hops per window ([PEAK_WINDOW_SECONDS] = 5s): within each 5-second window keep
- *     the LOUDEST hop RMS — that's the heart-sound maxima (S1/S2 bursts), not the quiet
- *     floor between beats a plain average would sink to.
+ *  2. [OUTLIER_REJECTION_K]-th-largest hop RMS per window ([PEAK_WINDOW_SECONDS] = 5s), not
+ *     the outright max: a real heart-sound window contains many loud hops (S1/S2 recur every
+ *     beat, ~5-8 times per 5s window), so its 3rd-largest hop is still a genuine beat maximum
+ *     — but a single one-off transient (a thud, a contact bump) only elevates 1-2 hops, so it
+ *     never becomes the 3rd-largest and cannot set the window's peak even on its very first,
+ *     history-free window (stage 3's cross-window averaging can't catch that case — nothing
+ *     to average against yet).
  *  3. Mean across windows: the running mean of those per-window peaks. One anomalously loud
  *     5s window (coughing, bumping the chest piece) is averaged against every normal window
  *     instead of winning outright.
@@ -53,6 +57,9 @@ class PcgAmplitudeScale(
         const val RMS_HOP_SECONDS = 0.05f
         const val PEAK_WINDOW_SECONDS = 5f
 
+        // A window's peak is its Kth-largest hop RMS, not its max — see class doc stage 2.
+        const val OUTLIER_REJECTION_K = 3
+
         // Same floor as production RecordingFragment's MIN_PEAK — below this the input is
         // treated as noise/silence and the axis refuses to shrink further.
         const val MIN_FULL_SCALE = 0.02f
@@ -88,8 +95,9 @@ class PcgAmplitudeScale(
     private var hopSumSquares = 0.0
     private var hopCount = 0
 
-    // Current 5s window state.
-    private var windowPeakRms = 0f
+    // Current 5s window state: the K largest hop RMS values seen so far this window (unsorted;
+    // its min is the running Kth-largest, which is all closeWindow() needs).
+    private val topHopRms = ArrayList<Float>(OUTLIER_REJECTION_K + 1)
     private var windowSampleCount = 0
 
     // Closed-window statistics: running mean of per-window peak RMS.
@@ -112,15 +120,18 @@ class PcgAmplitudeScale(
 
     private fun closeHop() {
         val rms = sqrt(hopSumSquares / hopCount).toFloat()
-        if (rms > windowPeakRms) windowPeakRms = rms
+        topHopRms.add(rms)
+        if (topHopRms.size > OUTLIER_REJECTION_K) {
+            topHopRms.removeAt(topHopRms.indices.minByOrNull { topHopRms[it] }!!)
+        }
         hopSumSquares = 0.0
         hopCount = 0
     }
 
     private fun closeWindow() {
-        peakRmsSum += windowPeakRms.toDouble()
+        peakRmsSum += (topHopRms.minOrNull() ?: 0f).toDouble()
         closedWindowCount++
-        windowPeakRms = 0f
+        topHopRms.clear()
         windowSampleCount = 0
     }
 
@@ -174,7 +185,7 @@ class PcgAmplitudeScale(
     fun reset() {
         hopSumSquares = 0.0
         hopCount = 0
-        windowPeakRms = 0f
+        topHopRms.clear()
         windowSampleCount = 0
         closedWindowCount = 0
         peakRmsSum = 0.0

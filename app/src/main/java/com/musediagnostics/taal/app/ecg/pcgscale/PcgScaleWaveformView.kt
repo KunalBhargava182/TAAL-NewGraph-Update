@@ -66,6 +66,18 @@ class PcgScaleWaveformView @JvmOverloads constructor(
     private var timeScale: PcgTimeScale? = null
     private var lastVisibleSeconds: Float = -1f
 
+    /**
+     * Total recording duration in seconds, set by the player/review fragment once the file's
+     * real length is known. -1f (the default) means "unknown, don't clamp" — used while the
+     * chart still holds placeholder/dummy data before a file loads.
+     *
+     * Needed because [syncGridToChart] mirrors [android.view.View]-level chart state onto the
+     * paper's [PcgScaleEcgPaperView.scrollOffsetSeconds], which only floors at 0 — with nothing
+     * telling it where the recording actually ends, the grid kept drawing (and could keep being
+     * dragged) past the last real second of trace, while the trace itself correctly stopped.
+     */
+    var totalDurationSeconds: Float = -1f
+
     init {
         paperView = PcgScaleEcgPaperView(context)
         addView(paperView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -147,9 +159,19 @@ class PcgScaleWaveformView @JvmOverloads constructor(
         chart.setVisibleXRangeMinimum(seconds)
     }
 
-    /** Mirror the chart's current left edge onto the grid so lines/labels stay time-pinned. */
+    /**
+     * Mirror the chart's current left edge onto the grid so lines/labels stay time-pinned —
+     * clamped to the last valid scroll offset (recording end minus one window) whenever the
+     * total duration is known, so the grid can never scroll past where the trace actually ends.
+     */
     fun syncGridToChart() {
-        paperView.scrollOffsetSeconds = chart.lowestVisibleX
+        val raw = chart.lowestVisibleX
+        val maxOffset = if (totalDurationSeconds > 0f) {
+            (totalDurationSeconds - currentVisibleSeconds()).coerceAtLeast(0f)
+        } else {
+            Float.MAX_VALUE
+        }
+        paperView.scrollOffsetSeconds = raw.coerceAtMost(maxOffset)
     }
 
     /** Best-effort synchronous read; may return the default before first layout. */
