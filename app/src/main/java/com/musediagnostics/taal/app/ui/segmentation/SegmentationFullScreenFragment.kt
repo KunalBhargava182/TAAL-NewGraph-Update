@@ -142,21 +142,18 @@ class SegmentationFullScreenFragment : Fragment() {
     }
 
     /**
-     * Restores both the requested orientation and the system bars. Not hardcoded back to
-     * SCREEN_ORIENTATION_PORTRAIT even though that's what was captured — the activity is
-     * manifest-locked to portrait, so restoring SCREEN_ORIENTATION_UNSPECIFIED lets the manifest
-     * value govern again instead of pinning a copy of it in code. If the captured value was
-     * something other than PORTRAIT (this app never sets one, but a future caller might), that
-     * exact value is restored as-is.
+     * Restores both the requested orientation and the system bars.
+     *
+     * Restores the exact captured value (normally SCREEN_ORIENTATION_PORTRAIT, since the
+     * activity is manifest-locked to portrait). Ported from stemz-app (TAAL v3, 2026-12-22):
+     * translating PORTRAIT to SCREEN_ORIENTATION_UNSPECIFIED does NOT re-apply the manifest
+     * value, it means "no preference", which left the whole app stuck in landscape if the
+     * phone was held sideways when leaving this screen.
      */
     private fun restoreOrientationAndChrome() {
         val original = viewModel.originalOrientationForFullScreen
         if (original != null) {
-            requireActivity().requestedOrientation = if (original == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
-                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            } else {
-                original
-            }
+            requireActivity().requestedOrientation = original
             viewModel.originalOrientationForFullScreen = null
         }
         val window = requireActivity().window

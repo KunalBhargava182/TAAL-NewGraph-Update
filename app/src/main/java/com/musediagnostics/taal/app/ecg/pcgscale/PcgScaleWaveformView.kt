@@ -147,9 +147,26 @@ class PcgScaleWaveformView @JvmOverloads constructor(
         chart.setVisibleXRangeMinimum(seconds)
     }
 
-    /** Mirror the chart's current left edge onto the grid so lines/labels stay time-pinned. */
+    /**
+     * Total recording duration in seconds, set by the player/review fragment once the file's
+     * real length is known. -1f (the default) means "unknown, don't clamp". Ported from
+     * stemz-app (TAAL v3, 2026-12-22).
+     */
+    var totalDurationSeconds: Float = -1f
+
+    /**
+     * Mirror the chart's current left edge onto the grid so lines/labels stay time-pinned,
+     * clamped to (recording end minus one window) when the duration is known, so the grid can
+     * never scroll past where the trace ends.
+     */
     fun syncGridToChart() {
-        paperView.scrollOffsetSeconds = chart.lowestVisibleX
+        val raw = chart.lowestVisibleX
+        val maxOffset = if (totalDurationSeconds > 0f) {
+            (totalDurationSeconds - currentVisibleSeconds()).coerceAtLeast(0f)
+        } else {
+            Float.MAX_VALUE
+        }
+        paperView.scrollOffsetSeconds = raw.coerceAtMost(maxOffset)
     }
 
     /** Best-effort synchronous read; may return the default before first layout. */

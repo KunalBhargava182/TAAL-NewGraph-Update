@@ -19,7 +19,7 @@ sealed class GraphShareResult {
  * Orchestrates the "share with graph" path end to end: read the saved `.wav` -> decode ->
  * condition with [PcgDisplayFilter] (the Clean-Graph-ON state, matching PcgScaleReviewFragment's
  * default-ON behavior) -> compute the same whole-file Y-axis scale the Review screen shows ->
- * render the multi-row strip -> write wav+png+pdf into a share-only temp directory -> describe
+ * render the multi-row strip -> write wav+png (TAAL v3: no pdf) into a share-only temp directory -> describe
  * the resulting [ShareRequest].
  *
  * Writes into `{savedDir}/.share_bundle_tmp/`, a DIFFERENT directory from the existing
@@ -54,7 +54,13 @@ object GraphShareBundler {
             // calls onDenoiseToggled(true) immediately after decode) — the shared graph matches
             // what a user opening this recording sees first, not an arbitrary choice.
             val cleanedSamples = try {
-                PcgDisplayFilter.processOffline(decoded.samples, decoded.sampleRate)
+                PcgDisplayFilter.processOffline(
+                    decoded.samples, decoded.sampleRate,
+                    // TAAL v3: same per-filter Clean Graph settings as the Review screen.
+                    PcgDisplayFilter.Params.forFilter(
+                        RecordingDisplayName.extractFilterName(filteredWavFile.nameWithoutExtension)
+                    )
+                )
             } catch (e: Exception) {
                 decoded.samples // Conditioning failure degrades to the raw trace, not a hard failure.
             }
@@ -65,7 +71,6 @@ object GraphShareBundler {
 
             val wavOut = File(shareDir, "$displayName.wav")
             val pngOut = File(shareDir, "$displayName.png")
-            val pdfOut = File(shareDir, "$displayName.pdf")
 
             try {
                 filteredWavFile.copyTo(wavOut, overwrite = true)
@@ -79,12 +84,6 @@ object GraphShareBundler {
                         decoded.durationSecs, title, subtitle, out
                     )
                 }
-                pdfOut.outputStream().use { out ->
-                    GraphShareExporter.writePdf(
-                        context, cleanedSamples, decoded.sampleRate, fullScale,
-                        decoded.durationSecs, title, subtitle, out
-                    )
-                }
             } catch (e: Exception) {
                 return@withContext GraphShareResult.Failure("Unable to prepare files for sharing")
             }
@@ -93,7 +92,6 @@ object GraphShareBundler {
                 ShareRequest.audioWithGraph(
                     wavPath = wavOut.absolutePath,
                     pngPath = pngOut.absolutePath,
-                    pdfPath = pdfOut.absolutePath,
                     displayName = displayName
                 )
             )

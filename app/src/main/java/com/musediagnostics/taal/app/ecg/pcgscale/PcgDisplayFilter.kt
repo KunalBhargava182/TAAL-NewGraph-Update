@@ -70,6 +70,41 @@ object PcgDisplayFilter {
              * that leaks through that filter's shallow skirt.
              */
             val LIVE = Params(highPassHz = 10f, highPassOrder = 2, spectralGate = null)
+
+            /**
+             * TAAL v3 (2026-12-22): Clean Graph settings per recording filter.
+             *
+             * HEART, PREGNANCY, CUSTOM (and anything unknown) keep today's settings exactly
+             * ([DEFAULT] offline, [LIVE] live). LUNGS, BOWEL and FULL_BODY get their own band,
+             * click removal only: NO hum notches (user's decision) and NO spectral gate (it is
+             * tuned to keep short heart beats and silence steady sound between them, which
+             * would erase breathing and bowel gurgles).
+             *  - LUNGS     100–1000 Hz (normal breath ~100–1000, crackles ~200–1200, wheeze ~100–1000)
+             *  - BOWEL      50–1000 Hz (bowel sounds ~50–1500, most power 100–500)
+             *  - FULL_BODY  20–1000 Hz (mixed heart + lung + bowel)
+             * 1000 Hz top: the recording filter (100/20–600 Hz) leaves little above that.
+             */
+            fun forFilter(filterName: String?): Params = when (filterName?.uppercase()) {
+                "LUNGS" -> nonHeart(highPassHz = 100f)
+                "BOWEL" -> nonHeart(highPassHz = 50f)
+                "FULL_BODY" -> nonHeart(highPassHz = 20f)
+                else -> DEFAULT
+            }
+
+            /** Live (causal) twin of [forFilter]; heart-family filters keep [LIVE]. */
+            fun liveForFilter(filterName: String?): Params = when (filterName?.uppercase()) {
+                "LUNGS", "BOWEL", "FULL_BODY" -> forFilter(filterName)
+                else -> LIVE
+            }
+
+            private fun nonHeart(highPassHz: Float) = Params(
+                highPassHz = highPassHz,
+                highPassOrder = 4,
+                lowPassHz = 1000f,
+                notchHz = emptyList(),
+                removeClicks = true,
+                spectralGate = null,
+            )
         }
     }
 

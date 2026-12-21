@@ -16,6 +16,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.musediagnostics.taal.app.R
 import com.musediagnostics.taal.app.databinding.FragmentSavedRecordingsBinding
 import com.musediagnostics.taal.app.ui.graphshare.GraphShareBundler
+import com.musediagnostics.taal.app.ui.graphshare.GraphShareFeature
 import com.musediagnostics.taal.app.ui.graphshare.GraphShareResult
 import com.musediagnostics.taal.app.ui.graphshare.ShareAction
 import com.musediagnostics.taal.app.ui.graphshare.ShareRequest
@@ -75,8 +76,11 @@ class SavedRecordingsFragment : Fragment() {
                     }
                     findNavController().navigate(R.id.action_savedRecordings_to_pcgScaleReview, bundle)
                 },
-                onShare = { file -> shareRecording(file) },
-                onShareWithGraph = { file -> shareRecordingWithGraph(file) },
+                // TAAL v3: the single share button sends wav + graph png when the feature
+                // flag is on (default); flip GraphShareFeature.ENABLED to go back to wav only.
+                onShare = { file ->
+                    if (GraphShareFeature.ENABLED) shareRecordingWithGraph(file) else shareRecording(file)
+                },
                 onDelete = { file -> confirmDelete(file) }
             )
         }

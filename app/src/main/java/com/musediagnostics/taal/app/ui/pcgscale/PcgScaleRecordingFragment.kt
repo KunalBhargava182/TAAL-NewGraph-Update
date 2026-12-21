@@ -3,6 +3,8 @@ package com.musediagnostics.taal.app.ui.pcgscale
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
@@ -21,6 +23,8 @@ import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.data.LineData
 import com.github.mikephil.charting.data.LineDataSet
 import com.musediagnostics.taal.PreFilter
+import com.musediagnostics.taal.TaalDisconnectedException
+import com.musediagnostics.taal.TaalNotAvailableForUseException
 import com.musediagnostics.taal.TaalRecorder
 import com.musediagnostics.taal.core.RecorderState
 import android.text.Editable
@@ -30,12 +34,16 @@ import com.musediagnostics.taal.app.R
 import com.musediagnostics.taal.app.databinding.FragmentPcgscaleRecordingBinding
 import com.musediagnostics.taal.app.dsp.HeartBpmCalculator
 import com.musediagnostics.taal.app.ecg.pcgscale.PcgAmplitudeScale
+import com.musediagnostics.taal.app.ecg.pcgscale.PcgDisplayFilter
+import com.musediagnostics.taal.app.ecg.pcgscale.PcgLiveDisplayFilter
 import com.musediagnostics.taal.app.ecg.pcgscale.PcgScaleWaveformView
 import com.musediagnostics.taal.utils.TaalConnectionBroadcastReceiver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -78,6 +86,24 @@ class PcgScaleRecordingFragment : Fragment() {
     private val bpmCalculator = HeartBpmCalculator()
     private val bpmScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
+    // ── Pre-record "listen" preview (TAAL v3, ported from stemz-app) ──────────────────────
+    // Live stethoscope sound only (no graph/BPM, nothing kept) so the doctor can find a good
+    // spot before pressing Record. Entirely separate from taalRecorder/audioTrack so the
+    // recording flow is untouched. Always forced back OFF on: Record, onPause, disconnect,
+    // audio-focus loss, the auto-off timer, and view destruction (see stopPreview).
+    private var previewActive = false
+    private var previewRecorder: TaalRecorder? = null
+    private var previewTrack: AudioTrack? = null
+    private var previewFile: File? = null
+    private var previewAutoOffJob: Job? = null
+    private var previewFocusRequest: AudioFocusRequest? = null
+
+    // Bumped on every start AND stop: late callbacks from a previous preview are ignored.
+    private var previewSession = 0
+
+    // The permission result starts the preview only if the listen tap is what asked for it.
+    private var startPreviewAfterPermission = false
+
     // Derived from the PcgTimeScale on layout — never a free constant (§4.1 heritage).
     private var currentWindowSeconds = 4f
 
@@ -102,10 +128,29 @@ class PcgScaleRecordingFragment : Fragment() {
     // parses the real rate from the WAV header.
     private var actualSampleRate = ASSUMED_SAMPLE_RATE
 
+    // TAAL v3 (2026-12-22, ported from stemz-app): DISPLAY-ONLY live Clean Graph. Per-buffer
+    // click removal + causal band-pass (+ hum notches for heart-family filters), settings per
+    // filter from PcgDisplayFilter.Params.liveForFilter. Never touches the recorded files or
+    // what you hear: only the drawn trace and what the 60%-fill scaler measures. A fresh
+    // instance per session so filter state never leaks between recordings.
+    private var liveDisplayFilter = PcgLiveDisplayFilter(ASSUMED_SAMPLE_RATE)
+
+    private fun newLiveDisplayFilter(rate: Float) = PcgLiveDisplayFilter(
+        rate, PcgDisplayFilter.Params.liveForFilter(viewModel.currentFilter.value)
+    )
+
     companion object {
         // Pre-callback assumption only — corrected by onSampleRateReported. Never use this
         // directly for X mapping or RMS windows; use actualSampleRate.
         private const val ASSUMED_SAMPLE_RATE = 44100f
+
+        // Hard cap on the pre-record listen preview (heat, battery, USB mic held).
+        // TaalRecorder's own limit is set slightly above this as a second backstop.
+        private const val PREVIEW_MAX_SECONDS = 120
+
+        // Scratch WAV TaalRecorder insists on writing; deleted after every preview and swept
+        // on screen open in case the app was killed mid-preview.
+        private const val PREVIEW_FILE_PREFIX = "preview_listen_"
 
         // Pre-layout fallback only (plot width not yet known) — same value/reasoning as the
         // Calibrated fork's DOWNSAMPLE_BUCKET_FALLBACK.
@@ -132,10 +177,12 @@ class PcgScaleRecordingFragment : Fragment() {
     ) { granted ->
         if (granted) {
             if (startRecordingAfterPermission) startRecording()
-        } else if (startRecordingAfterPermission) {
+            else if (startPreviewAfterPermission && _binding != null) startPreview()
+        } else if (startRecordingAfterPermission || startPreviewAfterPermission) {
             Toast.makeText(requireContext(), "Audio permission required", Toast.LENGTH_SHORT).show()
         }
         startRecordingAfterPermission = false
+        startPreviewAfterPermission = false
     }
 
     override fun onCreateView(
@@ -153,9 +200,12 @@ class PcgScaleRecordingFragment : Fragment() {
         setupPreAmpSlider()
         setupButtons()
         observeState()
+        observeFilterForBpm()
         setupConnectionReceiver()
         updateScaleCaption()
         requestAudioPermissionIfNeeded()
+        sweepStalePreviewFiles()
+        updateListenButton()
 
         requireActivity().onBackPressedDispatcher.addCallback(
             viewLifecycleOwner,
@@ -254,6 +304,8 @@ class PcgScaleRecordingFragment : Fragment() {
             viewModel.setPreAmp(db)
             binding.ampLabel.text = "$db dB"
             taalRecorder?.setPreAmplification(db)
+            // Safe mid-capture (no checkNotRecording guard), so the listen volume follows live.
+            try { previewRecorder?.setPreAmplification(db) } catch (_: Exception) {}
         }
     }
 
@@ -290,6 +342,21 @@ class PcgScaleRecordingFragment : Fragment() {
 
         setupCustomRangePanel()
     }
+
+    /**
+     * TAAL v3 (2026-12-22): BPM is heart-rate, so it is only shown for heart-family filters
+     * (HEART, PREGNANCY, CUSTOM). For LUNGS, BOWEL and FULL_BODY it is hidden. INVISIBLE, not
+     * GONE, so the row keeps its height and anything aligned to it stays in place.
+     */
+    private fun observeFilterForBpm() {
+        viewModel.currentFilter.observe(viewLifecycleOwner) { filter ->
+            binding.bpmText.visibility =
+                if (isBpmFilter(filter)) View.VISIBLE else View.INVISIBLE
+        }
+    }
+
+    private fun isBpmFilter(filter: String?): Boolean =
+        filter !in setOf("LUNGS", "BOWEL", "FULL_BODY")
 
     private fun dismissKeyboard() {
         val imm = requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -398,9 +465,29 @@ class PcgScaleRecordingFragment : Fragment() {
                 .show(parentFragmentManager, "filter_placement")
         }
 
+        binding.listenButton.setOnClickListener {
+            if (previewActive) stopPreview() else startPreview()
+            // MaterialButton auto-toggles "checked" on tap; re-sync to the real state so a
+            // refused/failed start (no USB, no permission, error) never looks ON.
+            updateListenButton()
+        }
+
         binding.recordButton.setOnClickListener {
             when (viewModel.uiState.value) {
-                PcgScaleRecordingUiState.IDLE -> checkPermissionAndRecord()
+                PcgScaleRecordingUiState.IDLE -> {
+                    if (previewActive) {
+                        // Release the USB mic fully BEFORE the real recorder opens it (only one
+                        // AudioRecord may hold it), then start shortly after. Back to OFF.
+                        stopPreview()
+                        binding.recordButton.postDelayed({
+                            if (_binding != null && isAdded && taalRecorder == null &&
+                                viewModel.uiState.value == PcgScaleRecordingUiState.IDLE
+                            ) checkPermissionAndRecord()
+                        }, 250)
+                    } else {
+                        checkPermissionAndRecord()
+                    }
+                }
                 PcgScaleRecordingUiState.RECORDING -> stopRecording()
                 else -> resetToIdle()
             }
@@ -482,7 +569,9 @@ class PcgScaleRecordingFragment : Fragment() {
                     binding.timerText.text = getString(R.string.timer_default)
                     binding.ampSlider.isEnabled = true
                     binding.ampSliderContainer.alpha = 1f
-                    setFilterButtonsEnabled(true)
+                    // Filters stay locked while the listen preview is running.
+                    setFilterButtonsEnabled(!previewActive)
+                    updateListenButton()
                 }
 
                 PcgScaleRecordingUiState.RECORDING -> {
@@ -495,6 +584,7 @@ class PcgScaleRecordingFragment : Fragment() {
                     binding.ampSlider.isEnabled = false
                     binding.ampSliderContainer.alpha = 0.55f
                     setFilterButtonsEnabled(false)
+                    updateListenButton()
                 }
 
                 else -> {}
@@ -537,7 +627,7 @@ class PcgScaleRecordingFragment : Fragment() {
         }
     }
 
-    private fun startRecording() {
+    private fun startRecording(isRetry: Boolean = false) {
         dismissKeyboard()
 
         val filterName = viewModel.currentFilter.value ?: "HEART"
@@ -693,6 +783,7 @@ class PcgScaleRecordingFragment : Fragment() {
             totalSamplesProcessed = 0L
             bpmCalculator.reset()
             amplitudeScale.reset()
+            liveDisplayFilter = newLiveDisplayFilter(actualSampleRate)
             appliedFullScale = PcgAmplitudeScale.DEFAULT_INITIAL_FULL_SCALE
             binding.pcgScaleWaveformView.chart.axisLeft.axisMinimum = -appliedFullScale
             binding.pcgScaleWaveformView.chart.axisLeft.axisMaximum = appliedFullScale
@@ -704,12 +795,282 @@ class PcgScaleRecordingFragment : Fragment() {
             taalRecorder?.start()
 
         } catch (e: Exception) {
+            // The USB mic can still be mid-release right after the listen preview was switched
+            // off: retry ONCE shortly after before surfacing an error.
+            if (e is TaalNotAvailableForUseException && !isRetry) {
+                stopAudioMonitor()
+                taalRecorder = null
+                binding.recordButton.postDelayed({
+                    if (_binding != null && isAdded && taalRecorder == null &&
+                        viewModel.uiState.value == PcgScaleRecordingUiState.IDLE
+                    ) startRecording(isRetry = true)
+                }, 400)
+                return
+            }
+            stopAudioMonitor()
             com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
                 .setTitle("Recording Error").setMessage(e.message)
                 .setPositiveButton("OKAY") { dialog, _ -> dialog.dismiss() }.show()
             viewModel.setUiState(PcgScaleRecordingUiState.IDLE)
         }
     }
+
+    // ───── Pre-record "listen" preview (TAAL v3, 2026-12-22: ported from stemz-app e4c4be4) ─────
+
+    private fun updateListenButton() {
+        val b = _binding ?: return
+        val idle = viewModel.uiState.value == PcgScaleRecordingUiState.IDLE
+        // ON = filled #128CB2 + white icon, OFF = outlined + #128CB2 icon (same selectors as
+        // the Basic/Hard filter buttons, driven by the checked state).
+        b.listenButton.isChecked = previewActive
+        b.listenButton.icon = ContextCompat.getDrawable(
+            requireContext(),
+            if (previewActive) R.drawable.ic_volume_up else R.drawable.ic_speaker_muted
+        )
+        b.listenButton.isEnabled = idle
+        b.listenButton.alpha = if (idle) 1f else 0.3f
+    }
+
+    /** Remove scratch WAVs left behind if the app was killed mid-preview. */
+    private fun sweepStalePreviewFiles() {
+        try {
+            requireContext().cacheDir.listFiles { f -> f.name.startsWith(PREVIEW_FILE_PREFIX) }
+                ?.forEach { try { it.delete() } catch (_: Exception) {} }
+        } catch (_: Exception) {}
+    }
+
+    private fun startPreview() {
+        if (_binding == null || !isAdded || previewActive) return
+        // Never while a recording exists/is starting — the mic is single-owner.
+        if (taalRecorder != null || viewModel.uiState.value != PcgScaleRecordingUiState.IDLE) return
+
+        if (ContextCompat.checkSelfPermission(
+                requireContext(), Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            startPreviewAfterPermission = true
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+
+        val usbOk = try {
+            val usb = requireContext().getSystemService(android.content.Context.USB_SERVICE)
+                as android.hardware.usb.UsbManager
+            usb.deviceList.isNotEmpty()
+        } catch (_: Exception) { false }
+        if (!usbOk) {
+            Toast.makeText(requireContext(), "Connect the stethoscope to listen", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val filterName = viewModel.currentFilter.value ?: "HEART"
+        if (filterName == "CUSTOM") {
+            val low = viewModel.customLowCut
+            val high = viewModel.customHighCut
+            // Blank boxes never reach viewModel (the TextWatchers ignore unparsable text), so
+            // check the fields too — same rule startRecording() enforces.
+            val blank = binding.customLowCutInput.text?.toString()?.trim().isNullOrEmpty() ||
+                binding.customHighCutInput.text?.toString()?.trim().isNullOrEmpty()
+            if (blank || low == null || high == null || low <= 0f || high <= 0f || low >= high) {
+                Toast.makeText(requireContext(), "Fix the Custom filter range first", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+
+        dismissKeyboard()
+        val session = ++previewSession
+        var track: AudioTrack? = null
+        var recorder: TaalRecorder? = null
+        try {
+            val file = File(requireContext().cacheDir, "$PREVIEW_FILE_PREFIX${System.currentTimeMillis()}.wav")
+            previewFile = file
+
+            val minBuf = AudioTrack.getMinBufferSize(
+                44100, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minBuf <= 0) throw IllegalStateException("Audio output unavailable")
+            track = AudioTrack(
+                AudioManager.STREAM_MUSIC, 44100, AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, minBuf * 2, AudioTrack.MODE_STREAM
+            )
+            if (track.state != AudioTrack.STATE_INITIALIZED) throw IllegalStateException("Audio output unavailable")
+
+            recorder = TaalRecorder(requireContext()).apply {
+                setRawAudioFilePath(file.absolutePath)
+                // No filtered file: nothing to keep. Core's own limit sits just above ours.
+                setRecordingTime(PREVIEW_MAX_SECONDS + 5)
+                setPlayback(false)
+                setPreAmplification(viewModel.preAmpDb.value ?: 10)
+                when (filterName) {
+                    "CUSTOM" -> setCustomBandpass(
+                        viewModel.customLowCut!!.toDouble(), viewModel.customHighCut!!.toDouble()
+                    )
+                    else -> setPreFilter(PreFilter.valueOf(filterName))
+                }
+
+                val outTrack = track
+                onInfoListener = object : TaalRecorder.OnInfoListener {
+                    // Deliberately NOT mapped to viewModel.uiState — preview is not a recording.
+                    override fun onStateChange(state: RecorderState) {
+                        if (state == RecorderState.STOPPED) {
+                            activity?.runOnUiThread {
+                                if (_binding != null && previewActive && session == previewSession) stopPreview()
+                            }
+                        }
+                    }
+
+                    override fun onRawProgressUpdate(data: FloatArray) {}
+
+                    override fun onDeviceDisconnected() {
+                        activity?.runOnUiThread {
+                            if (_binding != null && previewActive && session == previewSession) {
+                                stopPreview()
+                                Toast.makeText(
+                                    requireContext(),
+                                    "Device disconnected. Please connect the device.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+
+                    override fun onProgressUpdate(
+                        sampleRate: Int, bufferSize: Int, timeStamp: Double, data: FloatArray
+                    ) {
+                        if (session != previewSession) return
+                        try {
+                            val pcm = ShortArray(data.size) { i ->
+                                (data[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                            }
+                            // Blocking write on purpose (see audiotrack non-blocking gotcha).
+                            outTrack?.write(pcm, 0, pcm.size)
+                        } catch (_: Exception) {
+                            // Track released underneath us during a stop — harmless.
+                        }
+                    }
+                }
+            }
+
+            requestPreviewAudioFocus()
+            track.play()
+            previewTrack = track
+            previewRecorder = recorder
+            previewActive = true
+            recorder.start()
+
+            binding.root.keepScreenOn = true
+            setFilterButtonsEnabled(false)
+            updateListenButton()
+            Toast.makeText(
+                requireContext(), "Listening… Put on headphones to avoid echo. Auto-off after 2 min.",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            previewAutoOffJob?.cancel()
+            previewAutoOffJob = bpmScope.launch {
+                delay(PREVIEW_MAX_SECONDS * 1000L)
+                withContext(Dispatchers.Main) {
+                    if (_binding != null && previewActive && session == previewSession) {
+                        stopPreview()
+                        Toast.makeText(requireContext(), "Listening stopped (2 min limit)", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // Roll everything back to OFF; Record must keep working regardless.
+            if (previewRecorder == null) {
+                try { recorder?.stop() } catch (_: Exception) {}
+                try { track?.release() } catch (_: Exception) {}
+            }
+            stopPreview()
+            val msg = when (e) {
+                is TaalDisconnectedException -> "Connect the stethoscope to listen"
+                is TaalNotAvailableForUseException -> "Stethoscope is in use by another app"
+                else -> "Couldn't start listening"
+            }
+            if (_binding != null) Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * Idempotent and exception-safe — every path that must force the preview OFF funnels here.
+     * Releases the USB mic first (recorder), then the speaker track, focus, timer, wake flag
+     * and scratch file.
+     */
+    private fun stopPreview() {
+        val wasActive = previewActive
+        previewActive = false
+        previewSession++
+        previewAutoOffJob?.cancel()
+        previewAutoOffJob = null
+
+        val rec = previewRecorder
+        previewRecorder = null
+        try { rec?.stop() } catch (_: Exception) {}
+
+        val track = previewTrack
+        previewTrack = null
+        try { track?.stop() } catch (_: Exception) {}
+        try { track?.release() } catch (_: Exception) {}
+
+        abandonPreviewAudioFocus()
+
+        // The capture coroutine's tail may still be finalizing the scratch WAV for a moment —
+        // delete a beat later; sweepStalePreviewFiles() catches anything missed.
+        val file = previewFile
+        previewFile = null
+        if (file != null) {
+            bpmScope.launch {
+                delay(1500)
+                try { file.delete() } catch (_: Exception) {}
+            }
+        }
+
+        val b = _binding
+        if (b != null) {
+            b.root.keepScreenOn = false
+            if (wasActive && viewModel.uiState.value == PcgScaleRecordingUiState.IDLE) {
+                setFilterButtonsEnabled(true)
+            }
+            updateListenButton()
+        }
+    }
+
+    private fun requestPreviewAudioFocus() {
+        try {
+            val am = requireContext().getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener { change ->
+                    // A call/other app took the speaker — switch the preview OFF.
+                    if (change == AudioManager.AUDIOFOCUS_LOSS ||
+                        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    ) {
+                        activity?.runOnUiThread { if (_binding != null && previewActive) stopPreview() }
+                    }
+                }
+                .build()
+            previewFocusRequest = req
+            am.requestAudioFocus(req)
+        } catch (_: Exception) {
+            // Focus is a nicety; preview still works without it.
+        }
+    }
+
+    private fun abandonPreviewAudioFocus() {
+        try {
+            val req = previewFocusRequest ?: return
+            previewFocusRequest = null
+            (requireContext().getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager)
+                .abandonAudioFocusRequest(req)
+        } catch (_: Exception) {}
+    }
+
 
     private fun startAudioMonitor() {
         val minBuf = AudioTrack.getMinBufferSize(
@@ -768,6 +1129,7 @@ class PcgScaleRecordingFragment : Fragment() {
         if (rate == actualSampleRate) return
         actualSampleRate = rate
         amplitudeScale = PcgAmplitudeScale(rate)
+        liveDisplayFilter = newLiveDisplayFilter(rate)
         val plotWidthPx = binding.pcgScaleWaveformView.chart.width.toFloat()
         val derived = PcgScaleWaveformView.deriveBucketSizeForVisibleRange(
             currentWindowSeconds * rate, plotWidthPx
@@ -783,10 +1145,14 @@ class PcgScaleRecordingFragment : Fragment() {
      *  - Y-axis is fed live: this buffer goes into [amplitudeScale], and the eased 60%-fill
      *    full-scale is applied whenever it has moved by more than a fraction of a percent.
      */
-    private fun updateWaveform(data: FloatArray) {
+    private fun updateWaveform(rawDisplayData: FloatArray) {
         if (_binding == null || !isAdded) return
         val waveformView = binding.pcgScaleWaveformView
         val chart = waveformView.chart
+
+        // Display-only live Clean Graph: the scaler and the trace both see the cleaned signal,
+        // so the 60%-fill target is measured on what is actually drawn.
+        val data = liveDisplayFilter.process(rawDisplayData)
 
         // Feed the RMS scaler and glide the axis toward the measured 60%-fill scale.
         amplitudeScale.addSamples(data)
@@ -846,8 +1212,15 @@ class PcgScaleRecordingFragment : Fragment() {
         chart.invalidate()
     }
 
+    override fun onPause() {
+        // Leaving the screen / app to background / screen off: listen preview always OFF.
+        stopPreview()
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        updateListenButton()
 
         checkDeviceConnectionStatus()
         if (taalRecorder == null) {
@@ -864,6 +1237,7 @@ class PcgScaleRecordingFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        stopPreview()
         super.onDestroyView()
         connectionReceiver?.unregister(requireContext())
         _binding = null
@@ -871,6 +1245,7 @@ class PcgScaleRecordingFragment : Fragment() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopPreview()
         bpmScope.cancel()
         stopAudioMonitor()
         try { taalRecorder?.stop() } catch (_: Exception) {}

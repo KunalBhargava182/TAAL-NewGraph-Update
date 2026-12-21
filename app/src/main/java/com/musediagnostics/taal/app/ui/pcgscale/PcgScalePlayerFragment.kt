@@ -97,12 +97,16 @@ class PcgScalePlayerFragment : Fragment() {
         return binding.root
     }
 
+    // TAAL v3: which filter this recording used, so Clean Graph uses that filter's settings.
+    private var recordingFilterName: String = "HEART"
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
         val filePath = arguments?.getString("filePath") ?: ""
         val isNewRecording = arguments?.getBoolean("isNewRecording", false) ?: false
         val filterName = arguments?.getString("filterName") ?: "HEART"
+        recordingFilterName = filterName
         // The dB the recorder actually used for this file, if known (0 = not passed / unknown,
         // meaning no compensation is applied) — same contract as the Calibrated fork.
         val recordedPreAmpDb = arguments?.getInt("preAmpDb", 0) ?: 0
@@ -113,7 +117,7 @@ class PcgScalePlayerFragment : Fragment() {
         // once the file is inside filesDir/saved/ with a saved _raw.wav companion on disk — a
         // brand-new, not-yet-saved recording (the normal way this screen is reached) naturally
         // fails this and keeps the button hidden. Ported from stemz-app's PcgScalePlayerFragment.
-        if (SegmentationFeature.ENABLED) {
+        if (SegmentationFeature.ENABLED && SegmentationFeature.isAllowedForFilter(filterName)) {
             val rawFilePath = arguments?.getString("rawFilePath") ?: ""
             val savedDir = File(requireContext().filesDir, "saved")
             val isInSavedDir = File(filePath).parentFile?.absolutePath == savedDir.absolutePath
@@ -409,7 +413,7 @@ class PcgScalePlayerFragment : Fragment() {
         binding.waveformLoadingIndicator.visibility = View.VISIBLE
         setDenoiseToggleEnabled(false)
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
-            val cleaned = PcgDisplayFilter.processOffline(original, rate)
+            val cleaned = PcgDisplayFilter.processOffline(original, rate, PcgDisplayFilter.Params.forFilter(recordingFilterName))
             val payload = computeRenderPayload(cleaned, rate)
             withContext(Dispatchers.Main) {
                 if (_binding == null) return@withContext
@@ -423,6 +427,8 @@ class PcgScalePlayerFragment : Fragment() {
 
     private fun renderWaveformEntries(entries: ArrayList<Entry>, durationSecs: Int) {
         binding.timerText.text = String.format("%02d:%02d", durationSecs / 60, durationSecs % 60)
+        // Give the grid the file's real end so it can't scroll past the trace (TAAL v3).
+        binding.pcgScaleWaveformView.totalDurationSeconds = durationSecs.toFloat()
         val dataSet = LineDataSet(entries, "Waveform").apply {
             color = Color.parseColor("#2D7DD2")
             setDrawCircles(false)

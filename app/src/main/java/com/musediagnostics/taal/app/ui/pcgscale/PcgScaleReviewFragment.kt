@@ -21,6 +21,7 @@ import com.musediagnostics.taal.app.databinding.FragmentPcgscaleReviewBinding
 import com.musediagnostics.taal.app.ecg.pcgscale.PcgAmplitudeScale
 import com.musediagnostics.taal.app.ecg.pcgscale.PcgDisplayFilter
 import com.musediagnostics.taal.app.ecg.pcgscale.PcgScaleWaveformView
+import com.musediagnostics.taal.app.ui.graphshare.RecordingDisplayName
 import com.musediagnostics.taal.app.ui.segmentation.SegmentationFeature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -83,11 +84,15 @@ class PcgScaleReviewFragment : Fragment() {
         return binding.root
     }
 
+    // TAAL v3: which filter this recording used, so Clean Graph uses that filter's settings.
+    private var recordingFilterName: String = "HEART"
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
         val filePath = arguments?.getString("filePath") ?: ""
         val filterName = arguments?.getString("filterName") ?: "HEART"
+        recordingFilterName = filterName
 
         // This screen is only ever reached from Saved Recordings, so filePath always points
         // at an already-saved file — show the name the user actually typed when saving, same
@@ -99,7 +104,12 @@ class PcgScaleReviewFragment : Fragment() {
         // This screen is only ever reached from Saved Recordings, so filePath always points
         // at an already-saved file — just confirm the saved _raw.wav companion actually
         // exists. Ported from stemz-app's PcgScaleReviewFragment.
-        if (SegmentationFeature.ENABLED && filePath.contains("_filtered.wav")) {
+        // TAAL v3: also gated on the recording's filter (Heart / Custom only), read from the
+        // saved file name so it is right even for recordings made before this change.
+        val savedFilter = RecordingDisplayName.extractFilterName(File(filePath).nameWithoutExtension)
+        if (SegmentationFeature.ENABLED && SegmentationFeature.isAllowedForFilter(savedFilter) &&
+            filePath.contains("_filtered.wav")
+        ) {
             val savedRawPath = filePath.replace("_filtered.wav", "_raw.wav")
             if (File(savedRawPath).exists()) {
                 binding.analyzeButton.visibility = View.VISIBLE
@@ -326,7 +336,7 @@ class PcgScaleReviewFragment : Fragment() {
         binding.waveformLoadingIndicator.visibility = View.VISIBLE
         setDenoiseToggleEnabled(false)
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
-            val gated = PcgDisplayFilter.processOffline(original, fileSampleRateForGate)
+            val gated = PcgDisplayFilter.processOffline(original, fileSampleRateForGate, PcgDisplayFilter.Params.forFilter(recordingFilterName))
             val payload = computeRenderPayload(gated, fileSampleRateForGate)
             withContext(Dispatchers.Main) {
                 if (_binding == null) return@withContext
@@ -340,6 +350,8 @@ class PcgScaleReviewFragment : Fragment() {
 
     private fun renderWaveformEntries(entries: ArrayList<Entry>, durationSecs: Int) {
         binding.timerText.text = String.format("%02d:%02d", durationSecs / 60, durationSecs % 60)
+        // Give the grid the file's real end so it can't scroll past the trace (TAAL v3).
+        binding.pcgScaleWaveformView.totalDurationSeconds = durationSecs.toFloat()
         val dataSet = LineDataSet(entries, "Waveform").apply {
             color = Color.parseColor("#2D7DD2")
             setDrawCircles(false)

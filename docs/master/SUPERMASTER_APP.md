@@ -413,6 +413,35 @@ list, confirmed via a subsequent app-storage inspection.
 
 ---
 
+### 4.9 TAAL v3 changes on `TaalV3Branch` (2026-12-22)
+
+`TaalV3Branch` was cut from `AppBranch` (`15d2d4c`) to build TAAL v3 in `app` first (the SDK
+comes later). Spec: `docs/taal-v3/TAAL_V3_FEATURE_PORTING_SPEC.md` (§12 decisions, §13 work
+list). Everything below is the PcgScale flow (the live `startDestination`).
+
+| Change | Where |
+|---|---|
+| Full-screen segmentation chart restores the **captured** orientation (was `UNSPECIFIED`, which left the app stuck in landscape if the phone was sideways). Ported from stemz-app | `ui/segmentation/SegmentationFullScreenFragment.kt` `restoreOrientationAndChrome()` |
+| Grid can no longer scroll past the end of the trace: `PcgScaleWaveformView.totalDurationSeconds` clamps `syncGridToChart()`; Player and Review set it in `renderWaveformEntries()` | `ecg/pcgscale/PcgScaleWaveformView.kt`, `ui/pcgscale/PcgScalePlayerFragment.kt`, `PcgScaleReviewFragment.kt` |
+| EQ button hidden (`visibility="gone"`, listener + nav action kept) | `res/layout/fragment_pcgscale_player.xml`, `fragment_pcgscale_review.xml` |
+| **One share button**: sends WAV + graph PNG (no PDF). `onShare` picks `shareRecordingWithGraph()` when `GraphShareFeature.ENABLED`, else the old audio-only `shareRecording()`. `shareWithGraphButton` stays in XML, never shown; adapter's `onShareWithGraph` param removed; `ShareRequest.audioWithGraph(wav, png, name)` | `ui/library/SavedRecordingsFragment.kt`, `SavedRecordingAdapter.kt`, `ui/graphshare/GraphShareBundler.kt`, `ShareRequest.kt` |
+| **Clean Graph per filter**: `PcgDisplayFilter.Params.forFilter(name)` / `liveForFilter(name)`. HEART, PREGNANCY, CUSTOM unchanged (`DEFAULT` / `LIVE`). LUNGS 100–1000 Hz, BOWEL 50–1000 Hz, FULL_BODY 20–1000 Hz: click removal only, no hum notches, no spectral gate. Used by Player, Review, graph-share PNG and the live recorder | `ecg/pcgscale/PcgDisplayFilter.kt` |
+| **Live Clean Graph on the recorder** (was absent in `app`): `PcgLiveDisplayFilter` per session, rebuilt on sample-rate correction, applied in `updateWaveform()` before the 60%-fill scaler | `ui/pcgscale/PcgScaleRecordingFragment.kt` |
+| **BPM hidden** (`INVISIBLE`, row keeps its height) for LUNGS, BOWEL, FULL_BODY via `observeFilterForBpm()` | `PcgScaleRecordingFragment.kt` |
+| **Analyze Heart Sounds only for HEART and CUSTOM** recordings: `SegmentationFeature.isAllowedForFilter()`. Review reads the filter from the saved file name (`RecordingDisplayName.extractFilterName`), Player from its `filterName` arg. Hidden, no pop-up | `ui/segmentation/SegmentationFeature.kt`, `PcgScaleReviewFragment.kt`, `PcgScalePlayerFragment.kt` |
+| **Speaker "listen before recording" button**, ported from stemz-app `e4c4be4` (minus its hum switch and `HEART_HARD`): separate `previewRecorder` + blocking-write `AudioTrack`, selected filter + live pre-amp, filters locked while on, forced OFF on Record (real recording starts 250 ms later), `onPause`, `onDestroyView`/`onDestroy`, USB disconnect, audio-focus loss, 120 s (`PREVIEW_MAX_SECONDS`). `startRecording(isRetry)` retries once after 400 ms on `TaalNotAvailableForUseException`. New colors `res/color/heart_filter_toggle_bg.xml` / `_text.xml` | `PcgScaleRecordingFragment.kt`, `res/layout/fragment_pcgscale_recording.xml` (`listenButton`, BPM row) |
+
+**Device test 2026-12-22 (Samsung SM-A065F, TAAL_PRO attached, adb-driven):** listen ON/OFF,
+filters locked while listening, Lungs hides BPM, listen → Record hand-off (no "in use" error),
+Lungs recording → Player (EQ hidden, no Analyze, Clean Graph ON) → Save → Saved list (one
+share button) → share sheet received `SEND_MULTIPLE` with 2 items (`.wav` + `.png` in
+`.share_bundle_tmp/`) → Review (no Analyze, no EQ) → fling to end: grid stops at the trace end.
+Heart recording → Review shows Analyze → segmentation ran → full-screen chart in landscape →
+back with the phone forced sideways → app returned to portrait. No crashes.
+**Tested by hand by the user (2026-12-22): "tested all and all the things are working"**,
+covering the items the adb run had left open (BPM per filter, Analyze for Custom/Pregnancy,
+listen auto-off / Home / unplug / call, Clean Graph on real sounds).
+
 ## 5. Data Layer
 
 **As of 2026-09-09, this entire layer is unused by any live or reachable code path.**
@@ -468,6 +497,8 @@ below apply identically, but step 5 lands in `ProductionSaveRecordingFragment` �
 
 ## 7. Sharing
 
+> **TaalV3Branch (2026-12-22):** the Saved list has ONE share button sending WAV + graph PNG (no PDF, no second button). See §4.9.
+
 Two independent audio-only share code paths, both reachable (one from `SavedRecordingsFragment`, one from `RecordingLibraryFragment` — the latter itself unreachable per §3.1, but the code is identical in intent), plus a third, separate "share with graph" action added this session — see §8.3.
 
 - `SavedRecordingsFragment.shareRecording()` (`ui/library/SavedRecordingsFragment.kt`): copies the on-disk `{FILTER}_{userInput}_filtered.wav` into a scratch `.share_tmp/` dir under a **cleaned display name** (stripping the filter prefix and `_filtered` suffix) so the recipient sees the name the user actually typed, not internal naming cruft. Wraps it in a `FileProvider` content URI (authority `${packageName}.fileprovider`) and fires `ACTION_SEND`.
@@ -507,6 +538,8 @@ Display-only denoise toggle on `PcgScalePlayerFragment` and `PcgScaleReviewFragm
 - **Live-device verification (2026-09-08)**: opened a real saved recording via `PcgScaleReviewFragment` on the connected Samsung SM-A066B — screen title showed the real recording name, "Clean Graph" badge showed "ON" by default, grid+trace rendered correctly with the rev3 `PcgAmplitudeScale`. No crash.
 
 ### 8.3 "Share With Graph" — ported from `stemz-app` this session (2026-09-08)
+
+> **TaalV3Branch (2026-12-22):** superseded. Merged into the single share button, WAV + PNG only. See §4.9.
 
 A **second, separate** share action on `SavedRecordingsFragment`'s list rows — sends the `.wav` **plus a PNG and a PDF** of the whole recording rendered as a time-true, stacked-row graph strip in the Clean-Graph-ON state, alongside the completely untouched original audio-only share (§7). Full feature, ported essentially byte-for-byte from `stemz-app`'s copy (same package structure, same class names) since the namespace is identical between the two apps.
 
@@ -655,3 +688,5 @@ currently.
 | 2026-09-23 | ONNX Runtime bumped 1.19.2 → 1.29.0 in `taal-segmentation/build.gradle.kts` (16KB page-size fix) | 1.19.2's `libonnxruntime4j_jni.so` wasn't 16KB-page aligned, so on 16KB-page devices (some Android 15/16 hardware) the native lib could fail to load and "Analyze Heart Sounds" would become unavailable (§10 #19). Same bump `StemzAppBranch` already had since 2026-09-04 (`01ddf76`) — ported the one-line change only, nothing else from that commit. Shared module: affects every consumer of `taal-segmentation` built from this branch (`app`, and `AppBranch`'s own copy of `stemz-app`). No `app/` source changed. Verified: `:app:assembleDebug` + `:app:testDebugUnitTest` + `:taal-segmentation-core:test` green; `zipalign -c -P 16` on the debug APK reports every `lib/*/libonnxruntime*.so` OK for all 4 ABIs. Not yet re-tested on-device (segmentation run) after the bump. Branch: `AppBranch`. |
 | 2026-12-21 | `startDestination` flipped back to `pcgScaleRecordingFragment` (PcgScale) | Explicit request: open the app on the auto-scaled, no-zoom PcgScale recorder (Heart/Lungs/Bowel/Pregnancy/Custom filters) instead of Production. `nav_graph.xml:6` + its comment updated; §3/§4.1/§4.6 updated. Production flow is now fully unreachable (no deep link). Verified: `:app:installDebug` on a connected Samsung SM-A065F, cold launch from the app icon showed "PCG Scale Recorder" with all 5 filter icons, no crash. Branch: `AppBranch`. |
 | 2026-12-22 | Equalizer button hidden on `ProductionPlayerFragment` | User's change: `android:visibility="gone"` on the EQ `ImageButton` in `fragment_production_player.xml`. Click listener (`ProductionPlayerFragment.kt:70`) and `action_player_to_equalizer` left in place, so un-hiding is one line. `ProductionReviewFragment`'s EQ button is unchanged. Production flow is unreachable while PcgScale is the `startDestination`. Branch: `AppBranch`. |
+| 2026-12-22 | TAAL v3 work on new branch `TaalV3Branch` (from `AppBranch`) | Rotation fix + grid clamp ported from stemz-app, EQ hidden on PcgScale Player/Review, one share button (WAV + PNG), Clean Graph per filter (Lungs/Bowel/Full Body own band, no notches/gate), live Clean Graph on recorder, BPM hidden for Lungs/Bowel/Full Body, Analyze only for Heart/Custom, listen-before-recording button. Full detail + device-test results in §4.9. `:app:compileDebugKotlin`, `:app:testDebugUnitTest`, `:app:installDebug` green. Spec: `docs/taal-v3/TAAL_V3_FEATURE_PORTING_SPEC.md`. Branch: `TaalV3Branch`. |
+| 2026-12-22 | TAAL v3 changes (§4.9) verified by the user on device | User reported all features tested and working. §4.9 test note updated |

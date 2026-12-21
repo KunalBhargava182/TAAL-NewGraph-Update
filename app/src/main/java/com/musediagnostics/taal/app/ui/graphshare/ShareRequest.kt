@@ -29,7 +29,7 @@ data class ShareRequest(
         // exactly — see that function's own comment for why it's generic, not "audio/wav".
         const val LEGACY_SINGLE_MIME_TYPE = "application/octet-stream"
 
-        // A mixed wav+png+pdf bundle has no single correct MIME type; "*/*" routes receiving
+        // A mixed wav+png bundle has no single correct MIME type; "*/*" routes receiving
         // apps down their generic "send as document" path, same anti-transcode reasoning as
         // the existing single-file share.
         const val BUNDLE_MIME_TYPE = "*/*"
@@ -43,15 +43,15 @@ data class ShareRequest(
             chooserTitle = displayName
         )
 
+        /** TAAL v3 (2026-12-22): the bundle is wav + png only (no pdf). */
         fun audioWithGraph(
             wavPath: String,
             pngPath: String,
-            pdfPath: String,
             displayName: String
         ): ShareRequest = ShareRequest(
             action = ShareAction.SEND_MULTIPLE,
             mimeType = BUNDLE_MIME_TYPE,
-            attachmentPaths = listOf(wavPath, pngPath, pdfPath),
+            attachmentPaths = listOf(wavPath, pngPath),
             subject = displayName,
             title = displayName,
             chooserTitle = displayName
