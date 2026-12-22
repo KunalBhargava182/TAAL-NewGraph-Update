@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="tuk_TaalText" parent="android:Widget.TextView">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/tuk_text_primary</item>
+    </style>
+    <style name="tuk_TaalText.Timer">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textColor">@color/tuk_teal_primary</item>
+        <item name="android:fontFamily">monospace</item>
+    </style>
+    <style name="tuk_Theme.Taal" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">@color/tuk_teal_primary</item>
+        <item name="colorPrimaryDark">@color/tuk_teal_dark</item>
+        <item name="colorAccent">@color/tuk_blue_primary</item>
+        <item name="colorOnPrimary">@color/tuk_white</item>
+        <item name="android:windowBackground">@color/tuk_white</item>
+        <item name="android:statusBarColor">@color/tuk_white</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:textColorPrimary">@color/tuk_text_primary</item>
+        <item name="android:textColorSecondary">@color/tuk_text_secondary</item>
+        <item name="android:textColorHint">@color/tuk_text_hint</item>
+    </style>
+
+    <!-- March 21 theme name, kept: client manifests/themes may reference it. -->
+    <style name="Theme.TaalUiKit" parent="tuk_Theme.Taal" />
+</resources>

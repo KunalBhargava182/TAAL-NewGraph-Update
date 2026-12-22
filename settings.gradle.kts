@@ -27,3 +27,7 @@ include(":visualizertaal-app")
 include(":taal-segmentation-core")
 include(":taal-segmentation")
 include(":stemz-app")
+// TAAL v3 SDK (drop-in upgrade of the March 21, 2026 taal-core / taal-ui-kit). Standalone:
+// the in-repo apps keep using :taal-core / :taal-ui-kit.
+include(":taal-v3-core")
+include(":taal-v3-ui-kit")

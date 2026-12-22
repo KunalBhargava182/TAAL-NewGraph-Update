@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="tuk_bpm_format">%d BPM</string>
+    <string name="tuk_play_recording">Play Recording</string>
+    <string name="tuk_start_recording">Start Recording</string>
+    <string name="tuk_stop_recording">Stop Recording</string>
+    <string name="tuk_timer_default">00:00:00</string>
+    <string name="tuk_filter_heart">Heart</string>
+    <string name="tuk_filter_lungs">Lung</string>
+    <string name="tuk_filter_bowel">Bowel</string>
+    <string name="tuk_filter_pregnancy">Pregnancy</string>
+    <string name="tuk_filter_full_body">Full Body</string>
+</resources>

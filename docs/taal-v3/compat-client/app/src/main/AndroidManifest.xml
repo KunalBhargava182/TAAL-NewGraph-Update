@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Exactly the March 21 guide's Step 4 manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.USB_PERMISSION" />
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
+
+    <application
+        android:allowBackup="true"
+        android:label="TAAL Compat Client"
+        android:theme="@style/Theme.MaterialComponents.Light.DarkActionBar"
+        tools:replace="android:allowBackup,android:label,android:theme">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="com.musediagnostics.taal.uikit.TaalRecorderActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
+
+        <activity
+            android:name="com.musediagnostics.taal.uikit.TaalPlayerActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
+
+    </application>
+</manifest>

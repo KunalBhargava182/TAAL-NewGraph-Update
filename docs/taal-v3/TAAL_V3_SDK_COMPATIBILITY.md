@@ -130,7 +130,7 @@ work.** New things are only added. Items marked DROP were never documented for c
 | Change | Why |
 |---|---|
 | `minSdk` 24 → **26** | Analyze Heart Sounds (ONNX Runtime) needs 26 (decided) |
-| Add new dependency lines (e.g. `com.microsoft.onnxruntime:onnxruntime-android:1.29.0`, and any other new library v3 uses) | Local `.aar` files do not bring their dependencies with them; clients list them by hand, as the March guide already asked |
+| Add 4 dependency lines: `com.microsoft.onnxruntime:onnxruntime-android:1.29.0`, `androidx.cardview:cardview:1.0.0`, `androidx.viewpager2:viewpager2:1.0.0`, `androidx.databinding:viewbinding:8.8.1` | Local `.aar` files do not bring their dependencies with them; clients list them by hand, as the March guide already asked. viewbinding was found missing in the device test (`NoClassDefFoundError: androidx/viewbinding/ViewBindings`) |
 | Replace both AAR files together | core and ui-kit must be the same version |
 
 Everything else (imports, method calls, manifest entries, result handling) stays the same.
@@ -165,3 +165,16 @@ not checked against surr-core code.
 - **A. Old recordings without a filter prefix** (`{name}_filtered.wav` from March clients):
   **treated as HEART** (heart icon, heart Clean Graph, Analyze shown). The March SDK defaulted to Heart.
 - **B. Obfuscation:** everything in §1 and §2 marked KEEP stays readable; all other code is hidden.
+
+---
+
+## 7. Verification results (2026-12-22, steps 2 to 6 done)
+
+| Check | Result |
+|---|---|
+| `javap -public -constants` of every March public class vs the v3 release AARs | 0 missing members, same constant values |
+| `OnInfoListener` new methods | real Java `default` methods |
+| Client written from the March guide (`docs/taal-v3/compat-client/`) | builds with March AARs and with v3 AARs, no code change (debug + minified release) |
+| Same client, Java target 1.8 / 11 / 17 | all build with v3 |
+| Device run (SM-A065F + TAAL_PRO) | SurrUtils CONNECTED, core start/stop, recorder via old `getIntent`, Lungs recording saved, `RESULT_OK` + `filePath`, player via old `getIntent` |
+| In-repo apps + old SDKs | `:app`, `:stemz-app`, `:lungs-app`, `:visualizertaal-app`, `:taal-core`, `:taal-ui-kit` all still build |
