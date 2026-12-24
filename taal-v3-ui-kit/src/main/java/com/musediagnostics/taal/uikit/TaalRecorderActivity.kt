@@ -69,7 +69,7 @@ class TaalRecorderActivity : TaalHostActivity() {
      * keep browsing; the result is delivered when the activity closes.
      */
     fun storeResult(filePath: String) {
-        setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_FILE_PATH, filePath))
+        onRecordingSaved(filePath) // same result, also kept across a rotation
     }
 
     /** March 21 API, kept. Sets RESULT_OK + [RESULT_FILE_PATH] and closes the recorder. */

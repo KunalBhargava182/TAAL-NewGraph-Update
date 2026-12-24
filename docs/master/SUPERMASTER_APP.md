@@ -83,7 +83,7 @@ structure is a shared template across branches, not proof the referenced code is
 - **Namespace**: `com.musediagnostics.taal.app`
 - **applicationId**: `com.musediagnostics.taal`
 - **minSdk**: 26, **targetSdk**: 34, **compileSdk**: 34
-- **versionCode/versionName**: 1 / "1.1"
+- **versionCode/versionName**: 3 / "3.0.0" (was 1 / "1.1" until 2026-12-24; see §4.10)
 
 (`app/build.gradle.kts:8-16`)
 
@@ -97,7 +97,7 @@ The single most important fact about this module: **it currently contains six in
 
 ### `app/build.gradle.kts` (full contents summarized, verified line-by-line)
 - Plugins: `com.android.application`, `org.jetbrains.kotlin.android`, `com.google.devtools.ksp` (`build.gradle.kts:1-5`)
-- `buildTypes.release`: `isMinifyEnabled = false`, default + `proguard-rules.pro` (`:21-29`). **No `signingConfig` block at all** — unlike `stemz-app`, which wires a real release `signingConfig`; `app` has none, so a release build here is unsigned.
+- `buildTypes.release`: `isMinifyEnabled = false`, default + `proguard-rules.pro` (`:21-29`). **No `signingConfig` block at all**, on purpose: `./gradlew :app:assembleRelease` gives an unsigned APK. The real release APK is signed by hand in Android Studio with the app's own keystore (§4.10).
 - `compileOptions`/`kotlinOptions`: Java 1.8 / jvmTarget 1.8 (`:31-38`)
 - `buildFeatures.viewBinding = true` (`:40-42`) — every fragment in this module uses generated `Fragment*Binding` classes, `_binding`/`binding` nullable pattern, cleared in `onDestroyView`.
 - Dependencies (`:45-87`): `project(":taal-core")`, `project(":taal-segmentation")` (note: **not** `taal-ui-kit` — `app` does not depend on the SDK's prebuilt UI layer, only the pure audio engine + the segmentation wrapper), AndroidX core/appcompat/material/constraintlayout, Navigation 2.7.6, Lifecycle/ViewModel/LiveData 2.7.0, Room 2.6.1 (+ KSP compiler), Coroutines 1.7.3, MPAndroidChart `v3.1.0` (JitPack), ViewPager2 1.0.0, Biometric 1.1.0.
@@ -442,6 +442,41 @@ back with the phone forced sideways → app returned to portrait. No crashes.
 covering the items the adb run had left open (BPM per filter, Analyze for Custom/Pregnancy,
 listen auto-off / Home / unplug / call, Clean Graph on real sounds).
 
+### 4.10 TAAL v3 release (2026-12-24)
+
+**SDK 3.0.0 fixes ported to the PcgScale screens** (found by the SDK guide-only tester, same bugs existed in `app`):
+
+| Fix | Where |
+|---|---|
+| Custom Low/High Cut keep the typed value, so 0 Hz and > 24,000 Hz are refused before recording and before listen (was silently clamped to 1 Hz) | `ui/pcgscale/PcgScaleRecordingFragment.kt` text watchers + `startRecording()` / listen checks |
+| Recorder keeps the user's filter and pre-amp after Saved Recordings + Back and Home + return (was reset to Heart / 10 dB in `setupFilterButtons()` and `onResume()`). A cold start still opens on Heart / 10 dB | `PcgScaleRecordingFragment.kt` `setupFilterButtons()`, `showPreAmp()`, `onResume()` |
+| Device icon reads `SurrUtils.isTaalDeviceConnected()` (now and 600 ms later) instead of trusting the USB broadcast / `deviceList.isNotEmpty()` (any USB device turned it teal) | `PcgScaleRecordingFragment.kt` `refreshDeviceIconSoon()`, `checkDeviceConnectionStatus()` |
+| Play label says "Stop Playing" (`R.string.stop_playing`) instead of "Stop Recording" | `PcgScalePlayerFragment`, `PcgScaleReviewFragment`, `ProductionPlayerFragment`, `ProductionReviewFragment`. Calibrated / FullTimeOn / Equalizer still use `stop_recording` (not part of the release) |
+| Heart report reuses the result for the same file after the full-screen chart (no second analysis) | `ui/segmentation/SegmentationReportFragment.kt`, `SegmentationViewModel.rawFilePath` |
+
+Not needed in `app` (SDK-only bugs): Player Back loop, Player arrow, target-34 nav bar colour, edge-to-edge, nav graph after rotation, activity result after rotation, lazy filter buttons.
+
+**Verified on SM-A065F (2026-12-24)**: Custom 0 / 500-100 / 30000 / blank refused; Lungs + 20 dB kept after Saved Recordings + Back and Home + return; icon teal with TAAL; "Stop Playing" on review and saved screens; report instant after full screen X and Back; Back chain report > Saved Recordings > recorder > out. Then tested by the user: all working.
+
+**Version**: versionCode 3, versionName "3.0.0" (git history had only 1.0 and 1.1, both code 1). Matches SDK 3.0.0.
+
+**Release signing (important)**
+
+| Item | Value |
+|---|---|
+| Keystore file | `E:\Keystores\taal-app-release.jks` (outside the repo, never commit it) |
+| Key alias | `key0` |
+| Certificate | CN=MUSE Diagnostics, OU=Mobile, O=MUSE Diagnostics, L=Bengaluru, ST=Karnataka, C=IN, 25 years |
+| SHA-256 | `a55c5c3ac046e2ecb296d0f359f9f4f7a904a39a59a29a3d0c468340f201736e` |
+| Passwords | Kept by the owner only. Never in Git, docs, chat or email |
+| Created | 2026-12-24, first key for `com.musediagnostics.taal` |
+
+- How to build: Android Studio > Build > Generate Signed App Bundle / APK > **APK** (or App Bundle for Play Store) > module `TAAL_SDK.app` > keystore above > variant **release** > Create. Output: `app/release/app-release.apk` (`.aab` for the bundle).
+- Every future update must be signed with this same keystore and alias. If it is lost, the app can never be updated under the same package; keep backups.
+- A phone with the debug build installed must uninstall it first (different key); this deletes in-app recordings (the Music copies stay).
+- Android Studio warns that `com.musediagnostics.taal` is not registered for Google's Android developer verification. Not a build error; the Play Console owner should register the package before that rule applies.
+- `release/` output is a build artifact; do not commit it.
+
 ## 5. Data Layer
 
 **As of 2026-09-09, this entire layer is unused by any live or reachable code path.**
@@ -578,7 +613,7 @@ Per explicit instruction, the following `stemz-app`-only things were **not** por
 2. **Filter behavior** — the 5-preset filter row (Heart/Lungs/Bowel/Pregnancy/Full Body/Custom) and its underlying `taal-core` `PreFilter`/custom-bandpass wiring are completely unchanged; `stemz-app`'s Basic/Hard 2-button toggle replacement was not ported.
 3. **App identity** — package name (`com.musediagnostics.taal`), display label ("TAAL Recorder" per the on-screen title, confirmed unchanged in this session's screenshots), and launcher icon are untouched. `stemz-app`'s "StemzApp"/teal-S branding was never relevant here and wasn't touched.
 4. **Recorder-side Hum/rumble filter toggle** — see §0's reasoning: it wasn't clear whether this affects only display or also actual capture-time filtering, and given the explicit caution around not changing filter behavior, it was left out rather than guessed at.
-5. **Real release `signingConfig`** — depends on the user's own keystore material, not something to fabricate; `app`'s release build remains unsigned (§2, §10).
+5. **Real release `signingConfig`** — not in the repo. Since 2026-12-24 the release APK is signed by hand in Android Studio with the app's own keystore (§4.10).
 6. **`stemz-app`-specific screens/duplication** — nothing was copied as a parallel "stemz" fork; every ported feature was applied directly onto `app`'s own existing `PcgScaleRecordingFragment`/`PcgScalePlayerFragment`/`PcgScaleReviewFragment`/etc. files, per instruction to keep the same screens and flow rather than create new ones.
 
 ---
@@ -659,7 +694,7 @@ currently.
 5. **`PcgScalePlayerFragment` carries dead branches**, including its own segmentation Analyze-button gate, which can never pass given how this screen is reached (§4.6, §8) — now reachable only via deep link anyway (§3.1).
 6. **Manifest deep-link comment is stale/incomplete** — only describes `taalapp://calibrated`, not the sibling `taalapp://pcgscale` host.
 7. **`RecordingFragment.kt` (production)'s "Ready to Capture" dialog — REMOVED, resolved 2026-09-08 (later session).** Was flagged as still-live in an earlier revision of this doc; now fixed to match `PcgScaleRecordingFragment.kt` — see §6.8 for the full history and live-device verification.
-8. **`app`'s release build has no `signingConfig`** (§2) — unlike `stemz-app`. Deliberately left unsigned this session (§0/§8.4) — porting `stemz-app`'s config would require its keystore secrets, which aren't something to reuse or fabricate for `app`'s own release identity. Needs the user's own keystore material to resolve.
+8. **`app`'s release build has no `signingConfig`** (§2) — on purpose, so no keystore file or password is ever in Git. Sign the release in Android Studio with the keystore in §4.10. Do NOT reuse `stemz-app`'s keystore.
 9. **`app` does not depend on `taal-ui-kit`** — only `taal-core` (audio engine) + `taal-segmentation`. All UI in this module is bespoke, not SDK-provided.
 10. **Sharing intentionally avoids `audio/*` MIME types** (§7) to prevent WhatsApp and similar apps from transcoding the WAV to AAC. Confirmed correctly applied everywhere as of this session's sharing-bug fix (§7).
 11. **`AppBranch`'s `PcgAmplitudeScale` gap — CLOSED 2026-09-08.** Was on the older mean-of-peaks algorithm; now has the rev3 median/Kth-largest-RMS algorithm, matching `stemz-app`. See §0.
@@ -690,3 +725,6 @@ currently.
 | 2026-12-22 | Equalizer button hidden on `ProductionPlayerFragment` | User's change: `android:visibility="gone"` on the EQ `ImageButton` in `fragment_production_player.xml`. Click listener (`ProductionPlayerFragment.kt:70`) and `action_player_to_equalizer` left in place, so un-hiding is one line. `ProductionReviewFragment`'s EQ button is unchanged. Production flow is unreachable while PcgScale is the `startDestination`. Branch: `AppBranch`. |
 | 2026-12-22 | TAAL v3 work on new branch `TaalV3Branch` (from `AppBranch`) | Rotation fix + grid clamp ported from stemz-app, EQ hidden on PcgScale Player/Review, one share button (WAV + PNG), Clean Graph per filter (Lungs/Bowel/Full Body own band, no notches/gate), live Clean Graph on recorder, BPM hidden for Lungs/Bowel/Full Body, Analyze only for Heart/Custom, listen-before-recording button. Full detail + device-test results in §4.9. `:app:compileDebugKotlin`, `:app:testDebugUnitTest`, `:app:installDebug` green. Spec: `docs/taal-v3/TAAL_V3_FEATURE_PORTING_SPEC.md`. Branch: `TaalV3Branch`. |
 | 2026-12-22 | TAAL v3 changes (§4.9) verified by the user on device | User reported all features tested and working. §4.9 test note updated |
+| 2026-12-24 | SDK 3.0.0 tester fixes ported to the PcgScale screens | Custom Low/High Cut keep the typed value so 0 Hz and > 24,000 Hz are refused (was silently 1 Hz); recorder keeps the user's filter and pre-amp after Saved Recordings, Back and Home (was reset to Heart / 10 dB); device icon reads `SurrUtils.isTaalDeviceConnected` (any USB device turned it teal); "Stop Playing" label on PcgScalePlayer/PcgScaleReview/ProductionPlayer/ProductionReview; heart report reuses the result for the same file after the full-screen chart. Verified on SM-A065F |
+| 2026-12-24 | App version 3.0.0 (versionCode 3) | Was 1.1 / code 1 since 21 March 2026. Matches the TAAL v3 / SDK 3.0.0 release. Release build is signed by the user in Android Studio (no signing config in the repo) |
+| 2026-12-24 | First signed release APK 3.0.0 | Signed in Android Studio with the new app keystore (§4.10: path, alias, SHA-256; passwords not stored). Verified with `apksigner`: versionCode 3, not debuggable, targetSdk 34. User tested the ported fixes on device: all working |

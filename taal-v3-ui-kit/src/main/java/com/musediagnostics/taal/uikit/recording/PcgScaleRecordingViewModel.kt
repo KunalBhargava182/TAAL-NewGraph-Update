@@ -36,6 +36,13 @@ internal class PcgScaleRecordingViewModel : ViewModel() {
     var customLowCut: Float? = null
     var customHighCut: Float? = null
 
+    /**
+     * False until the recorder screen has been shown once. After that, the filter and pre-amp
+     * the user last chose are kept (coming back from Saved Recordings, or from the background),
+     * and the client's preFilter / preAmplification are only the starting values.
+     */
+    var userSettingsInitialized: Boolean = false
+
     fun setUiState(state: PcgScaleRecordingUiState) {
         _uiState.value = state
     }

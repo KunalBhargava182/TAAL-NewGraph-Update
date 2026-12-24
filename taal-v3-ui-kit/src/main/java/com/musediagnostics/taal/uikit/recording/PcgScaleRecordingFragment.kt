@@ -198,6 +198,7 @@ internal class PcgScaleRecordingFragment : Fragment() {
         requestAudioPermissionIfNeeded()
         sweepStalePreviewFiles()
         binding.listenButton.visibility = if (config.listenButtonEnabled) View.VISIBLE else View.GONE
+        viewModel.userSettingsInitialized = true
         updateListenButton()
 
         requireActivity().onBackPressedDispatcher.addCallback(
@@ -272,9 +273,7 @@ internal class PcgScaleRecordingFragment : Fragment() {
     }
 
     private fun setupPreAmpSlider() {
-        viewModel.setPreAmp(config.preAmplificationDb)
-        binding.ampSlider.value = config.preAmplificationDb.toFloat()
-        binding.ampLabel.text = "${config.preAmplificationDb} dB"
+        showPreAmp(startingPreAmpDb())
 
         binding.ampSlider.addOnChangeListener { _, value, _ ->
             val db = value.toInt()
@@ -286,8 +285,10 @@ internal class PcgScaleRecordingFragment : Fragment() {
         }
     }
 
-    private val filterButtons by lazy {
-        linkedMapOf(
+    // A getter, not `by lazy`: the view (and binding) is rebuilt when the user comes back from
+    // Saved Recordings, and a cached map would keep pointing at the old, destroyed buttons.
+    private val filterButtons: Map<String, View>
+        get() = linkedMapOf(
             "HEART" to binding.filterHeart,
             "LUNGS" to binding.filterLungs,
             "BOWEL" to binding.filterBowel,
@@ -295,14 +296,19 @@ internal class PcgScaleRecordingFragment : Fragment() {
             "FULL_BODY" to binding.filterInfo,
             FILTER_CUSTOM to binding.filterCustom
         )
-    }
 
     private fun setupFilterButtons() {
         // Only the filters the client allowed are shown (all six by default).
         filterButtons.forEach { (name, button) ->
             button.visibility = if (name in config.filters) View.VISIBLE else View.GONE
         }
-        selectFilter(config.preFilter)
+        // First open: the client's preFilter. Coming back later: the filter the user last used
+        // (if it is still one of the allowed filters).
+        val lastUsed = viewModel.currentFilter.value
+        selectFilter(
+            if (viewModel.userSettingsInitialized && lastUsed != null && lastUsed in config.filters) lastUsed
+            else config.preFilter
+        )
 
         filterButtons.forEach { (name, button) ->
             button.setOnClickListener {
@@ -312,6 +318,16 @@ internal class PcgScaleRecordingFragment : Fragment() {
         }
 
         setupCustomRangePanel()
+    }
+
+    private fun startingPreAmpDb(): Int =
+        if (viewModel.userSettingsInitialized) viewModel.preAmpDb.value ?: config.preAmplificationDb
+        else config.preAmplificationDb
+
+    private fun showPreAmp(db: Int) {
+        viewModel.setPreAmp(db)
+        binding.ampSlider.value = db.coerceIn(0, 30).toFloat()
+        binding.ampLabel.text = "${db.coerceIn(0, 30)} dB"
     }
 
     private fun selectFilter(name: String) {
@@ -368,8 +384,10 @@ internal class PcgScaleRecordingFragment : Fragment() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 if (isUpdating) return
+                // Store what the user typed (no clamping), so the check before recording can
+                // refuse 0 Hz or values above 24,000 Hz instead of silently recording at 1 Hz.
                 val v = s?.toString()?.toFloatOrNull() ?: return
-                viewModel.customLowCut = v.coerceIn(1f, 24000f)
+                viewModel.customLowCut = v
                 val currentHigh = binding.customRangeSlider.values[1]
                 if (v in 1f..24000f && v < currentHigh) {
                     isUpdating = true
@@ -385,7 +403,7 @@ internal class PcgScaleRecordingFragment : Fragment() {
             override fun afterTextChanged(s: Editable?) {
                 if (isUpdating) return
                 val v = s?.toString()?.toFloatOrNull() ?: return
-                viewModel.customHighCut = v.coerceIn(1f, 24000f)
+                viewModel.customHighCut = v
                 val currentLow = binding.customRangeSlider.values[0]
                 if (v in 1f..24000f && v > currentLow) {
                     isUpdating = true
@@ -399,33 +417,29 @@ internal class PcgScaleRecordingFragment : Fragment() {
     private fun setupConnectionReceiver() {
         connectionReceiver = TaalConnectionBroadcastReceiver(object :
             TaalConnectionBroadcastReceiver.TaalConnectionListener {
-            override fun onTaalConnect() {
-                activity?.runOnUiThread {
-                    binding.deviceIcon.setColorFilter(Color.parseColor("#128CB2"))
-                }
-            }
-
-            override fun onTaalDisconnect() {
-                activity?.runOnUiThread {
-                    binding.deviceIcon.setColorFilter(Color.parseColor("#333333"))
-                }
-            }
+            // The broadcast fires for any USB device, so don't trust the event itself: read the
+            // real state now and once more shortly after (the device list can lag the broadcast).
+            override fun onTaalConnect() = refreshDeviceIconSoon()
+            override fun onTaalDisconnect() = refreshDeviceIconSoon()
         })
         connectionReceiver?.register(requireContext())
     }
 
+    private fun refreshDeviceIconSoon() {
+        activity?.runOnUiThread { checkDeviceConnectionStatus() }
+        view?.postDelayed({ checkDeviceConnectionStatus() }, 600)
+    }
+
     private fun checkDeviceConnectionStatus() {
-        try {
-            val usbManager =
-                requireContext().getSystemService(android.content.Context.USB_SERVICE) as android.hardware.usb.UsbManager
-            if (usbManager.deviceList.isNotEmpty()) {
-                binding.deviceIcon.setColorFilter(Color.parseColor("#128CB2"))
-            } else {
-                binding.deviceIcon.setColorFilter(Color.parseColor("#333333"))
-            }
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val connected = try {
+            com.musediagnostics.taal.utils.SurrUtils.isTaalDeviceConnected(ctx) ==
+                com.musediagnostics.taal.utils.SurrUtils.ConnectionStatus.CONNECTED
         } catch (e: Exception) {
-            e.printStackTrace()
+            false
         }
+        b.deviceIcon.setColorFilter(Color.parseColor(if (connected) "#128CB2" else "#333333"))
     }
 
     private fun setupButtons() {
@@ -616,6 +630,8 @@ internal class PcgScaleRecordingFragment : Fragment() {
                     "Low Cut cannot be 0 Hz.\nA value of 0 Hz disables the filter entirely. Please enter a frequency greater than 0 Hz (e.g. 20 Hz)."
                 high == null || high <= 0f ->
                     "High Cut cannot be 0 Hz.\nA value of 0 Hz disables the filter entirely. Please enter a frequency greater than 0 Hz (e.g. 1000 Hz)."
+                low > 24000f || high > 24000f ->
+                    "Low Cut and High Cut must be 24,000 Hz or less."
                 low >= high ->
                     "Low Cut (${low.toInt()} Hz) must be less than High Cut (${high.toInt()} Hz).\nPlease adjust the values so the passband is valid."
                 else -> null
@@ -1205,9 +1221,8 @@ internal class PcgScaleRecordingFragment : Fragment() {
         if (taalRecorder == null) {
             resetToIdle()
         }
-        viewModel.setPreAmp(config.preAmplificationDb)
-        binding.ampSlider.value = config.preAmplificationDb.toFloat()
-        binding.ampLabel.text = "${config.preAmplificationDb} dB"
+        // Keep the pre-amp the user chose (first open: the client's preAmplification).
+        showPreAmp(startingPreAmpDb())
 
         binding.pcgScaleWaveformView.recomputeVisibleSeconds()
         binding.pcgScaleWaveformView.chart.invalidate()

@@ -18,6 +18,9 @@ internal class SegmentationViewModel : ViewModel() {
     var sampleRate: Int = 0
     var outcome: SegmentationOutcome? = null
 
+    /** The `_raw.wav` that [outcome] belongs to, so the report can reuse it instead of re-analysing. */
+    var rawFilePath: String? = null
+
     /**
      * The activity's `requestedOrientation` as it was before [SegmentationFullScreenFragment]
      * first locked it to landscape — captured once, restored on exit. Held here (not as a

@@ -78,6 +78,15 @@ class SegmentationReportFragment : Fragment() {
             return
         }
 
+        // Coming back from the full-screen chart (or after a rotation) the result is already
+        // known: show it straight away instead of analysing the same file again.
+        val cachedOutcome = sharedViewModel.outcome
+        val cachedAudio = sharedViewModel.audio
+        if (sharedViewModel.rawFilePath == rawFilePath && cachedOutcome != null && cachedAudio != null) {
+            showResult(cachedOutcome, cachedAudio, sharedViewModel.sampleRate)
+            return
+        }
+
         segmenter = TaalCardiacSegmentation(requireContext().applicationContext)
 
         viewLifecycleOwner.lifecycleScope.launch {
@@ -134,6 +143,7 @@ class SegmentationReportFragment : Fragment() {
             sharedViewModel.audio = audio
             sharedViewModel.sampleRate = sampleRate
             sharedViewModel.outcome = outcome
+            sharedViewModel.rawFilePath = arguments?.getString("rawFilePath")
 
             binding.fullScreenButton.visibility = View.VISIBLE
             binding.fullScreenButton.setOnClickListener {

@@ -521,7 +521,7 @@ internal class PcgScalePlayerFragment : Fragment() {
                 player?.prepare()
                 player?.start()
                 isPlaying = true
-                binding.actionText.text = getString(R.string.tuk_stop_recording)
+                binding.actionText.text = getString(R.string.tuk_stop_playing)
                 binding.playButton.setImageResource(R.drawable.tuk_ic_recording_stop)
             } catch (e: Exception) {
                 isPlaying = false

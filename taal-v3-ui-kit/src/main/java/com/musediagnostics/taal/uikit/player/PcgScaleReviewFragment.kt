@@ -135,7 +135,8 @@ internal class PcgScaleReviewFragment : Fragment() {
         }
 
         binding.backButton.setOnClickListener {
-            findNavController().navigateUp()
+            // First screen of TaalPlayerActivity: nothing to go up to, so close the player.
+            if (!findNavController().navigateUp()) requireActivity().finish()
         }
 
         binding.playButton.setOnClickListener {
@@ -488,7 +489,7 @@ internal class PcgScaleReviewFragment : Fragment() {
                 player?.prepare()
                 player?.start()
                 isPlaying = true
-                binding.actionText.text = getString(R.string.tuk_stop_recording)
+                binding.actionText.text = getString(R.string.tuk_stop_playing)
                 binding.playButton.setImageResource(R.drawable.tuk_ic_recording_stop)
             } catch (e: Exception) {
                 isPlaying = false

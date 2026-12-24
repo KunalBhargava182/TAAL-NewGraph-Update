@@ -8,12 +8,13 @@ val sdk = (findProperty("sdk") as String?) ?: "v3"
 
 android {
     namespace = "com.example.taalclient"
-    compileSdk = 34
+    val target = ((findProperty("target") as String?) ?: "34").toInt()
+    compileSdk = maxOf(34, target)
     defaultConfig {
         applicationId = "com.example.taalclient"
         // March guide: 24. v3 needs 26 (the one documented change).
         minSdk = if (sdk == "v3") 26 else 24
-        targetSdk = 34
+        targetSdk = target
         versionCode = 1
         versionName = "1.0"
     }

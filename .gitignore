@@ -30,3 +30,10 @@ graphify-out/
 stemz-app/keystore/
 stemz-app/keystore.properties
 stemz-app/KEYSTORE_CREDENTIALS.md
+
+# Release outputs, keystores and heap dumps (never commit)
+/app/release/
+*.jks
+*.keystore
+*.hprof
+/docs/taal-v3/compat-client/app/build/

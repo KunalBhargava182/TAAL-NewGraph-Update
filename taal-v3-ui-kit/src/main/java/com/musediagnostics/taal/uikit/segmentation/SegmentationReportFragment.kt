@@ -78,6 +78,15 @@ internal class SegmentationReportFragment : Fragment() {
             return
         }
 
+        // Coming back from the full-screen chart (or after a rotation) the result is already
+        // known: show it straight away instead of analysing the same file again.
+        val cachedOutcome = sharedViewModel.outcome
+        val cachedAudio = sharedViewModel.audio
+        if (sharedViewModel.rawFilePath == rawFilePath && cachedOutcome != null && cachedAudio != null) {
+            showResult(cachedOutcome, cachedAudio, sharedViewModel.sampleRate)
+            return
+        }
+
         segmenter = TaalCardiacSegmentation(requireContext().applicationContext)
 
         viewLifecycleOwner.lifecycleScope.launch {
@@ -134,6 +143,7 @@ internal class SegmentationReportFragment : Fragment() {
             sharedViewModel.audio = audio
             sharedViewModel.sampleRate = sampleRate
             sharedViewModel.outcome = outcome
+            sharedViewModel.rawFilePath = arguments?.getString("rawFilePath")
 
             binding.fullScreenButton.visibility = View.VISIBLE
             binding.fullScreenButton.setOnClickListener {
@@ -291,13 +301,15 @@ internal class SegmentationReportFragment : Fragment() {
 
     // Always lands on Saved Recordings, not just "up" — this screen is only ever reached
     // via PlayerFragment (see this file's header comment), so a plain navigateUp() would
-    // land back on Player instead. Falls back to a direct navigate() if Saved Recordings
-    // isn't on the back stack for some reason. Shared by the on-screen back button and the
+    // land back on Player instead. If Saved Recordings isn't on the back stack (opened from
+    // TaalPlayerActivity), a plain Back is used. Shared by the on-screen back button and the
     // device/gesture back callback so both behave identically.
     private fun goToSavedRecordings() {
         val nav = findNavController()
+        // Opened from TaalPlayerActivity: no Saved Recordings behind this screen, so a plain
+        // Back returns to the player. Opening Saved Recordings here made a Back loop.
         if (!nav.popBackStack(R.id.savedRecordingsFragment, false)) {
-            nav.navigate(R.id.savedRecordingsFragment)
+            if (!nav.popBackStack()) requireActivity().finish()
         }
     }
 

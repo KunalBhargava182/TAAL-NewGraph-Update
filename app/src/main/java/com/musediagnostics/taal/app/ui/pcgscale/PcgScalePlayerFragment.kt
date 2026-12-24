@@ -522,7 +522,7 @@ class PcgScalePlayerFragment : Fragment() {
                 player?.prepare()
                 player?.start()
                 isPlaying = true
-                binding.actionText.text = getString(R.string.stop_recording)
+                binding.actionText.text = getString(R.string.stop_playing)
                 binding.playButton.setImageResource(R.drawable.ic_recording_stop)
             } catch (e: Exception) {
                 isPlaying = false

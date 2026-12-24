@@ -66,6 +66,18 @@ class MainActivity : AppCompatActivity() {
                 lastSaved?.let { startActivity(TaalPlayerActivity.getIntent(context = this@MainActivity, filePath = it)) }
             }
         })
+        // v3 build only (the class exists only with -Psdk=v3): recorder with Heart + Lungs only.
+        runCatching { Class.forName("com.example.taalclient.V3Examples") }.getOrNull()?.let { cls ->
+            root.addView(Button(this).apply {
+                text = "v3: Recorder with options (Heart + Lungs)"
+                setOnClickListener {
+                    val inst = cls.getField("INSTANCE").get(null)
+                    val intent = cls.getMethod("recorderWithOptions", android.content.Context::class.java)
+                        .invoke(inst, this@MainActivity) as android.content.Intent
+                    recorderLauncher.launch(intent)
+                }
+            })
+        }
         root.addView(Button(this).apply {
             text = "Run core API checks"
             setOnClickListener { coreChecks() }

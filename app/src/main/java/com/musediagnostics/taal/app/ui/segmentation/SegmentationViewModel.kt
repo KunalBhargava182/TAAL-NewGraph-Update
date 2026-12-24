@@ -18,6 +18,9 @@ class SegmentationViewModel : ViewModel() {
     var sampleRate: Int = 0
     var outcome: SegmentationOutcome? = null
 
+    /** The raw file [outcome] belongs to, so the report can reuse it only for the same file. */
+    var rawFilePath: String? = null
+
     /**
      * The activity's `requestedOrientation` as it was before [SegmentationFullScreenFragment]
      * first locked it to landscape — captured once, restored on exit. Held here (not as a

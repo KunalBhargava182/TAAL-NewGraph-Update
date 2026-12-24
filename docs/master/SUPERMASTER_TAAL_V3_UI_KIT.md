@@ -85,8 +85,21 @@ Placement images: `tuk_placement_*.webp` (converted from the app PNGs, 12 to 323
 
 - Same namespace as `:taal-ui-kit`: never both in one app.
 - Clients using the `.aar` file must add: onnxruntime-android 1.29.0, cardview, viewpager2, viewbinding 8.8.1 (plus the March list). See the v3 guide §4.
-- Player/Review label under the play button reads "Stop Recording" while playing (inherited from the app/stemz kit, cosmetic).
 - Recorder title reads "PCG Scale Recorder" (same as the v3 app).
+- Edge-to-edge: `TaalHostActivity.applySystemBarInsets()` pads the nav host by systemBars + displayCutout (bottom = max with IME) and sets light status/nav bar icons. Required for client targetSdk 35+ on Android 15/16; on target 34 the insets reach the view as 0, so nothing changes. Don't remove it.
+- `TaalHostActivity` must set the nav graph on EVERY onCreate (the full-screen chart rotates and recreates the activity). It also re-applies the saved RESULT_FILE_PATH after recreation.
+- Never cache `binding.*` views in `by lazy` in a fragment: the view is rebuilt when coming back from another screen.
+- `testReleaseUnitTest` fails with NoClassDefFoundError because release classes are obfuscated; run `testDebugUnitTest`.
+- Report Back (`SegmentationReportFragment.goToSavedRecordings()`): pop to Saved Recordings only if it is on the back stack, else plain Back. `TaalPlayerActivity` starts at the review screen with no Saved Recordings behind it; navigating to it made a Back loop.
+- Review screen back arrow: `navigateUp()` returns false on the first screen of `TaalPlayerActivity`, so finish the activity.
+- `TaalHostActivity` sets `window.navigationBarColor = WHITE` on API 27+: on client target 34 the bar is system-drawn and stayed black under the dark nav icons. Target 35+ ignores it.
+
+### Release package (what clients get)
+
+- Send only `taal-core.aar`, `taal-ui-kit.aar` and `TAAL_SDK_Integration_Guide_v3.0.0.pdf` (guide §7). The `.md` and `.docx` in `dist/taal-sdk-3.0.0/` are the editable sources.
+- Rebuild the guide after any `.md` change: DOCX + HTML with the July-style builder, PDF from the HTML with Edge headless. Check no em dashes and no personal names, paths or tool names in the text or metadata (author is "MUSE Diagnostics").
+- Guide-only tester rule: the guide must be complete on its own (no AAR decompiling). Gaps are tracked in `docs/taal-v3/TAAL_V3_GUIDE_GAPS.md`.
+- Accepted, not bugs (product decisions, do not fix without asking): unplug discards the partial recording; Delete keeps the Music copy; live BPM jumps with noise, Pregnancy max 150; Heart placement image typos (owner will replace); average systolic interval can look too long on noisy recordings (S1/S2 paired by index in taal-v3-core); icon "grey" is #333333; guide does not mention Back blocked while recording or Back after the report; after Save, Back goes Saved Recordings > recorder > client (no direct return, to be decided).
 
 ---
 
@@ -94,4 +107,10 @@ Placement images: `tuk_placement_*.webp` (converted from the app PNGs, 12 to 323
 
 | Date | Change | Notes |
 |---|---|---|
-| 2026-12-22 | Module created (TAAL v3 SDK 3.0.0) | From the stemz UI kit + v3 `app` features (6 filters, listen, per-filter Clean Graph, BPM rule, Analyze Heart/Custom, WAV + PNG share, options). March 21 API kept. Guide: `dist/taal-sdk-3.0.0/TAAL_SDK_V3_INTEGRATION_GUIDE.{md,docx,pdf}`. Core: see `SUPERMASTER_TAAL_V3_CORE.md` |
+| 2026-12-22 | Module created (TAAL v3 SDK 3.0.0) | From the stemz UI kit + v3 `app` features (6 filters, listen, per-filter Clean Graph, BPM rule, Analyze Heart/Custom, WAV + PNG share, options). March 21 API kept. Guide: `dist/taal-sdk-3.0.0/TAAL_SDK_V3_INTEGRATION_GUIDE.{md,docx,pdf}` (replaced 2026-12-24). Core: see `SUPERMASTER_TAAL_V3_CORE.md` |
+| 2026-12-24 | System bar insets in `TaalHostActivity` | Fixes screens drawn under status/nav bar when the client targets SDK 35+ (found by the guide-only tester on Android 16). Verified on SM-A065F at target 34 and 36. Guide replaced by `TAAL_SDK_Integration_Guide_v3.0.0.{md,docx,pdf}` (July 2.0.0 layout + version history) |
+| 2026-12-24 | Tester bug fixes | Nav graph set on every create (crash after full-screen chart, X button), result kept across rotation, report reuses result, `filterButtons` getter (filters option lost), device icon reads real state, "Stop Playing" label, full-screen ignores cut-out padding. See docs/taal-v3/TAAL_V3_GUIDE_GAPS.md round 2 |
+| 2026-12-24 | Recorder keeps last-used filter, Custom range and pre-amp | `PcgScaleRecordingViewModel.userSettingsInitialized`: options are only starting values; after first show the fragment restores the VM values on view rebuild and onResume. Guide 12.5, 14, 15 and Version History updated |
+| 2026-12-24 | Custom range validation | Text watchers store the typed value unclamped so the pre-record check refuses 0 Hz and > 24,000 Hz (was silently 1 Hz). Full device check passed (see TAAL_V3_GUIDE_GAPS.md) |
+| 2026-12-24 | Player Back loop, Player arrow, target 34 nav bar | Rebuild tester round: report Back pops to Saved Recordings only if it is on the stack, else plain Back (TaalPlayerActivity looped Saved Recordings/report). Review screen arrow finishes the activity when it is the first screen. `TaalHostActivity` sets a white navigation bar on API 27+ (target 34 showed dark buttons on black). Guide 8.5 and 12.4 notes added |
+| 2026-12-24 | Guide edits + release package | Version History 3.0.0 row shortened; "Before You Start" removed; §3.2 step 3 and §8 step 3 dependency lists commented "From 2.0.0" / "New in 3.0.0" / standard libraries (2.0.0 list taken from the July guide); §7 folder structure is only the 2 AARs + the PDF. Privacy scan of MD/DOCX/PDF text and metadata clean. Tester round 4 (update check): 11/11 pass on target 36 and 34 |
