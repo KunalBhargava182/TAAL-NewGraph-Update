@@ -21,6 +21,11 @@ module's *current* structure and take priority wherever the two disagree.
 
 ---
 
+> ## ⚠️ VERY IMPORTANT: v3 IS THE REAL TAAL APP NOW
+> **TAAL v3 (app version 3.0.0 + SDK 3.0.0) is the real, current TAAL app. Its code lives on the `TaalV3Branch` branch.**
+> Always build, fix and release the TAAL app and the TAAL SDK from `TaalV3Branch`. Other branches (`AppBranch`, `main`, `StemzAppBranch`) are older or separate work: do not release the TAAL app from them.
+> **Official GitHub repo for TAAL v3:** `KunalBhargava182/TAAL-NewGraph-Update` (git remote `newrepo`), branch `TaalV3Branch`. Push v3 work there. (A copy of `TaalV3Branch` was also pushed once to `KunalBhargava182/TaalApp-Information-Feature` on 2026-12-24 by mistake; that repo is not the v3 home.)
+
 ## 0. Branch provenance — read this first
 
 `AppBranch` was created 2026-09-08 directly off `main` (`git checkout -b AppBranch main`),
@@ -468,6 +473,7 @@ Not needed in `app` (SDK-only bugs): Player Back loop, Player arrow, target-34 n
 | Key alias | `key0` |
 | Certificate | CN=MUSE Diagnostics, OU=Mobile, O=MUSE Diagnostics, L=Bengaluru, ST=Karnataka, C=IN, 25 years |
 | SHA-256 | `a55c5c3ac046e2ecb296d0f359f9f4f7a904a39a59a29a3d0c468340f201736e` |
+| SHA-1 | `3f1cffc37b4cc2ab5408bbf4f35e476b510852cb` |
 | Passwords | Kept by the owner only. Never in Git, docs, chat or email |
 | Created | 2026-12-24, first key for `com.musediagnostics.taal` |
 
@@ -475,7 +481,9 @@ Not needed in `app` (SDK-only bugs): Player Back loop, Player arrow, target-34 n
 - Every future update must be signed with this same keystore and alias. If it is lost, the app can never be updated under the same package; keep backups.
 - A phone with the debug build installed must uninstall it first (different key); this deletes in-app recordings (the Music copies stay).
 - Android Studio warns that `com.musediagnostics.taal` is not registered for Google's Android developer verification. Not a build error; the Play Console owner should register the package before that rule applies.
-- `release/` output is a build artifact; do not commit it.
+- `release/` output is a build artifact; do not commit it (gitignored as `/app/release/`).
+- Next release: versionCode 4 or higher, same keystore and alias.
+- 3.0.0 APK was shared with clients as `Taal-App.apk` in the Drive folder "TAAL-SDK_v3" (root `SUPERMASTER.md` §9.5).
 
 ## 5. Data Layer
 

@@ -5,6 +5,12 @@ session that built the module. Verified against source, the release AAR (`javap`
 
 ---
 
+
+> ## ⚠️ VERY IMPORTANT: v3 IS THE REAL TAAL APP NOW
+> **TAAL v3 (app version 3.0.0 + SDK 3.0.0) is the real, current TAAL app. Its code lives on the `TaalV3Branch` branch.**
+> Always build, fix and release the TAAL app and the TAAL SDK from `TaalV3Branch`. Other branches (`AppBranch`, `main`, `StemzAppBranch`) are older or separate work: do not release the TAAL app from them.
+> **Official GitHub repo for TAAL v3:** `KunalBhargava182/TAAL-NewGraph-Update` (git remote `newrepo`), branch `TaalV3Branch`. Push v3 work there. (A copy of `TaalV3Branch` was also pushed once to `KunalBhargava182/TaalApp-Information-Feature` on 2026-12-24 by mistake; that repo is not the v3 home.)
+
 ## 1. Overview
 
 | | |
@@ -96,7 +102,7 @@ Placement images: `tuk_placement_*.webp` (converted from the app PNGs, 12 to 323
 
 ### Release package (what clients get)
 
-- Send only `taal-core.aar`, `taal-ui-kit.aar` and `TAAL_SDK_Integration_Guide_v3.0.0.pdf` (guide §7). The `.md` and `.docx` in `dist/taal-sdk-3.0.0/` are the editable sources.
+- Send only `taal-core.aar`, `taal-ui-kit.aar` and `TAAL_SDK_Integration_Guide_v3.0.0.pdf` (guide §7). Sent 2026-12-24 via the Drive folder "TAAL-SDK_v3" as `taal-core.zip`, `taal-ui-kit.zip` (each holds the AAR), the PDF and `Taal-App.apk` (link not stored in the repo). The `.md` and `.docx` in `dist/taal-sdk-3.0.0/` are the editable sources.
 - Rebuild the guide after any `.md` change: DOCX + HTML with the July-style builder, PDF from the HTML with Edge headless. Check no em dashes and no personal names, paths or tool names in the text or metadata (author is "MUSE Diagnostics").
 - Guide-only tester rule: the guide must be complete on its own (no AAR decompiling). Gaps are tracked in `docs/taal-v3/TAAL_V3_GUIDE_GAPS.md`.
 - Accepted, not bugs (product decisions, do not fix without asking): unplug discards the partial recording; Delete keeps the Music copy; live BPM jumps with noise, Pregnancy max 150; Heart placement image typos (owner will replace); average systolic interval can look too long on noisy recordings (S1/S2 paired by index in taal-v3-core); icon "grey" is #333333; guide does not mention Back blocked while recording or Back after the report; after Save, Back goes Saved Recordings > recorder > client (no direct return, to be decided).

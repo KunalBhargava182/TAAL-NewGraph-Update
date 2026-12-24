@@ -5,6 +5,12 @@ session that built the module. Verified against source and the release AAR (`jav
 
 ---
 
+
+> ## ⚠️ VERY IMPORTANT: v3 IS THE REAL TAAL APP NOW
+> **TAAL v3 (app version 3.0.0 + SDK 3.0.0) is the real, current TAAL app. Its code lives on the `TaalV3Branch` branch.**
+> Always build, fix and release the TAAL app and the TAAL SDK from `TaalV3Branch`. Other branches (`AppBranch`, `main`, `StemzAppBranch`) are older or separate work: do not release the TAAL app from them.
+> **Official GitHub repo for TAAL v3:** `KunalBhargava182/TAAL-NewGraph-Update` (git remote `newrepo`), branch `TaalV3Branch`. Push v3 work there. (A copy of `TaalV3Branch` was also pushed once to `KunalBhargava182/TaalApp-Information-Feature` on 2026-12-24 by mistake; that repo is not the v3 home.)
+
 ## 1. Overview
 
 | | |
@@ -107,3 +113,4 @@ class compared with the v3 release AAR: **0 missing members**.
 | Date | Change | Notes |
 |---|---|---|
 | 2026-12-22 | Module created (TAAL v3 SDK, version 3.0.0) | Engine from `:taal-core` + stemz recorder fixes, Clean Graph/graph maths from the v3 `app`, segmentation + model from `taal-stemz-core`. 93 unit tests green; javap API check vs March 21 AAR: 0 missing. Client compatibility test: `docs/taal-v3/compat-client/`. Consumer: `:taal-v3-ui-kit` (see its SUPERMASTER) |
+| 2026-12-24 | Released as `taal-core.aar` 3.0.0, no code change after the first build | Same file through all tester rounds (476,208 bytes, `dist/taal-sdk-3.0.0/`). Known, accepted: `systolicIntervalsMs` pairs S1/S2 by index, so a missed or extra sound on a noisy recording shifts later pairs and the average can exceed one beat (owner decided: no change for now). Release summary: root `SUPERMASTER.md` §9 |
